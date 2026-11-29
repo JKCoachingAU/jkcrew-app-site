@@ -2651,22 +2651,28 @@ async function refreshNotificationCentre({ renderNav = true } = {}) {
     const items = await getAppNotifications();
     if (riderRecoveryActive() || state.user?.id !== userId) return [];
     state.notificationUnread = items.filter((item) => !item.read_at);
-    const count = state.notificationUnread.length;
-    const bell = document.querySelector("#notification-centre-bell");
-    if (bell) {
-      bell.classList.toggle("has-unread", count > 0);
-      bell.querySelector("b").textContent = count ? `${count > 99 ? "99+" : count} new` : "Updates";
-    }
-    document.querySelectorAll(".nav-unread-badge").forEach((badge) => badge.remove());
-    document.querySelectorAll(".nav-btn[data-view]").forEach((button) => {
-      const badge = navNotificationBadge(button.dataset.view);
-      if (badge) button.insertAdjacentHTML("beforeend", badge);
-    });
+    clearCurrentViewNotifications();
+    renderNotificationBadges();
     return items;
   } catch (error) {
     console.warn("Notification centre could not load", error);
     return [];
   }
+}
+
+function renderNotificationBadges() {
+  const count = state.notificationUnread.length;
+  const bell = document.querySelector("#notification-centre-bell");
+  if (bell) {
+    bell.classList.toggle("has-unread", count > 0);
+    const label = bell.querySelector("b");
+    if (label) label.textContent = count ? `${count > 99 ? "99+" : count} new` : "Updates";
+  }
+  document.querySelectorAll(".nav-unread-badge").forEach((badge) => badge.remove());
+  document.querySelectorAll(".nav-btn[data-view]").forEach((button) => {
+    const badge = navNotificationBadge(button.dataset.view);
+    if (badge) button.insertAdjacentHTML("beforeend", badge);
+  });
 }
 
 async function markNotificationRead(id) {
@@ -2675,6 +2681,30 @@ async function markNotificationRead(id) {
     .eq("id", id)
     .eq("recipient_id", state.user.id);
   if (error) throw error;
+}
+
+function clearCurrentViewNotifications() {
+  if (state.profile?.role !== "athlete" || !state.user?.id || riderRecoveryActive()) return;
+  const primary = notificationPrimaryView(state.view);
+  const items = state.notificationUnread.filter((item) => notificationPrimaryView(item.view) === primary);
+  if (!items.length) return;
+  const readAt = new Date().toISOString();
+  items.forEach((item) => { item.read_at = readAt; });
+  const cleared = new Set(items.map((item) => item.id));
+  state.notificationUnread = state.notificationUnread.filter((item) => !cleared.has(item.id));
+  client.from("app_notifications")
+    .update({ read_at: readAt })
+    .eq("recipient_id", state.user.id)
+    .in("id", [...cleared])
+    .is("read_at", null)
+    .then(({ error }) => { if (error) console.warn("Could not clear notifications for view", error); });
+}
+
+function markViewNotificationsRead(view) {
+  if (state.view !== view) return;
+  const before = state.notificationUnread.length;
+  clearCurrentViewNotifications();
+  if (state.notificationUnread.length !== before) renderNotificationBadges();
 }
 
 async function markAllNotificationsRead() {
@@ -3211,6 +3241,7 @@ async function navigate(view, options = {}) {
     if (finishScreenLoading(loadingToken)) document.querySelector("#view")?.removeAttribute("aria-busy");
   }
   if (navigationCompleted && !riderRecoveryActive() && !riderFeaturesDisabled() && !riderFeatureAccessUnknown()) void refreshLiveRunInvites();
+  if (navigationCompleted && state.view === view && !riderFeaturesDisabled() && !riderFeatureAccessUnknown()) markViewNotificationsRead(view);
   if (navigationCompleted && state.startupPromptsPending) {
     state.startupPromptsPending = false;
     mountStartupPrompts();
