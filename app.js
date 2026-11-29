@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.213";
+const RELEASE_VERSION = "2.14.214";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -15341,9 +15341,10 @@ async function dismissCoachTask(event) {
   event.preventDefault();
   event.stopPropagation();
   if (!isCoachRole(state.profile?.role)) return notify("Only coaches can remove coach tasks.", "error");
-  const taskKey = event.currentTarget.dataset.dismissTask;
+  const button = event.currentTarget;
+  const taskKey = button.dataset.dismissTask;
   if (!taskKey) return;
-  event.currentTarget.disabled = true;
+  button.disabled = true;
   const { error } = await client.from("dismissed_coach_tasks").upsert({
     coach_id: state.user.id,
     task_key: taskKey,
@@ -15351,12 +15352,29 @@ async function dismissCoachTask(event) {
     dismissed_at: new Date().toISOString(),
   }, { onConflict: "coach_id,task_key,week_start" });
   if (error) {
-    event.currentTarget.disabled = false;
+    button.disabled = false;
     return notify(messageFrom(error), "error");
   }
   cacheClear("coach-command:");
+  removeDismissedTaskRow(button);
   notify("Removed from this week's to do list.");
-  await renderCoachCommand();
+}
+
+function removeDismissedTaskRow(button) {
+  const panel = button.closest(".high-priority-panel");
+  button.closest(".priority-task-row")?.remove();
+  if (!panel) return;
+  const more = panel.querySelector(".priority-more");
+  const moreList = more?.querySelector(".priority-list");
+  const visibleList = [...panel.querySelectorAll(".priority-list")].find((list) => !list.closest(".priority-more"));
+  if (visibleList && moreList?.firstElementChild && visibleList.querySelectorAll(":scope > .priority-task-row").length < 3) visibleList.appendChild(moreList.firstElementChild);
+  const extra = moreList?.querySelectorAll(".priority-task-row").length || 0;
+  if (more && !extra) more.remove();
+  else if (more) more.querySelector("summary").textContent = `View ${extra} more task${extra === 1 ? "" : "s"}`;
+  const total = panel.querySelectorAll(".priority-task-row").length;
+  if (!total) return panel.remove();
+  const meta = panel.querySelector(".panel-meta");
+  if (meta) meta.textContent = `${total} private coach task${total === 1 ? "" : "s"} this week`;
 }
 
 async function saveWeeklyNotificationSettings(event) {
