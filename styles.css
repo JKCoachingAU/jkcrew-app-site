@@ -13359,3 +13359,7 @@ html[data-theme="light"] .auth-feature-la28 p { color: #3d4642; }
   .auth-hero .hero-copy { display: block; margin-top: 12px; }
   .auth-hero .hero-copy h1 { font-size: clamp(1.7rem, 8.4vw, 2.4rem); line-height: 0.95; letter-spacing: -0.01em; margin: 0; }
 }
+.group-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.group-rename-btn { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 0.85rem; line-height: 1; cursor: pointer; }
+.group-rename-btn:hover { color: var(--text); border-color: #a3adba; }
+.group-rename-btn:focus-visible { outline: 2px solid var(--aqua); outline-offset: 2px; }

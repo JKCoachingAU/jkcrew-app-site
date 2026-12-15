@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.219";
+const RELEASE_VERSION = "2.14.220";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -1826,7 +1826,9 @@ async function loadTeamSettings(userId) {
       coach_name: String(settings.coach_name || "").slice(0, 60),
       ranking_label: String(settings.ranking_label || "").slice(0, 40),
       country_code: String(settings.country_code || ""),
+      group_labels: settings.group_labels && typeof settings.group_labels === "object" ? settings.group_labels : {},
     };
+    try { applyTeamGroupLabels(state.teamSettings.group_labels); } catch (error) { console.warn("Group names unavailable", error); }
   };
   const cached = readCachedTeamSettings(userId);
   if (cached) apply(cached);
@@ -1836,7 +1838,7 @@ async function loadTeamSettings(userId) {
     if (state.user?.id !== userId) return;
     const changedZone = cached && cached.timezone !== data.timezone;
     apply(data);
-    try { localStorage.setItem(`jkcrew-team-settings:${userId}`, JSON.stringify({ timezone: data.timezone, coach_name: data.coach_name, country_code: data.country_code, ranking_label: data.ranking_label })); } catch {}
+    try { localStorage.setItem(`jkcrew-team-settings:${userId}`, JSON.stringify({ timezone: data.timezone, coach_name: data.coach_name, country_code: data.country_code, ranking_label: data.ranking_label, group_labels: data.group_labels })); } catch {}
     if (changedZone && state.sessionReadyUserId === userId) void navigate(state.view);
   })().catch((error) => console.warn("Team settings unavailable; using Brisbane time", error));
   // First launch waits for the team clock so the first week shown is the right one.
@@ -1896,6 +1898,7 @@ async function handleSession(session) {
       privateToast.className = "toast";
     }
     state.teamSettings = null;
+    try { applyTeamGroupLabels({}); } catch {}
     state.coachAccountAccess = null;
     state.coachAccessCheckedAt = 0;
     state.coachAccessRequest = null;
@@ -4968,6 +4971,34 @@ const coachGroups = [
   ["elite", "Elite Riders"],
   [injuredGroupId, "Injured Athletes"],
 ];
+const DEFAULT_COACH_GROUP_LABELS = new Map(coachGroups.map(([id, label]) => [id, label]));
+
+// Each team can rename its groups; the group ids never change.
+function applyTeamGroupLabels(labels = {}) {
+  const custom = labels && typeof labels === "object" && !Array.isArray(labels) ? labels : {};
+  coachGroups.forEach((group) => {
+    const name = typeof custom[group[0]] === "string" ? custom[group[0]].replace(/[<>"&`]/g, "").trim().slice(0, 30) : "";
+    group[1] = name || DEFAULT_COACH_GROUP_LABELS.get(group[0]);
+  });
+}
+
+async function renameCoachGroup(groupId) {
+  const current = coachGroupLabel(groupId);
+  const answer = window.prompt(`Rename "${current}" (leave blank to reset to "${DEFAULT_COACH_GROUP_LABELS.get(groupId)}")`, current);
+  if (answer === null) return;
+  const { data, error } = await withTimeout(client.rpc("set_my_team_group_label", { p_group: groupId, p_label: answer.trim() }), "Rename group", 10000);
+  if (error) return notify(messageFrom(error, "The group name could not be saved."), "error");
+  const labels = data && typeof data === "object" && !Array.isArray(data) ? data : {};
+  state.teamSettings = { ...(state.teamSettings || {}), group_labels: labels };
+  applyTeamGroupLabels(labels);
+  try {
+    const key = `jkcrew-team-settings:${state.user.id}`;
+    const cached = JSON.parse(localStorage.getItem(key) || "null");
+    if (cached) localStorage.setItem(key, JSON.stringify({ ...cached, group_labels: labels }));
+  } catch {}
+  notify(answer.trim() ? "Group renamed." : "Group name reset.");
+  await renderCrew();
+}
 const heatStatuses = {
   on_track: { label: "On track", dot: "green", icon: "●" },
   needs_help: { label: "Needs help", dot: "yellow", icon: "●" },
@@ -17132,7 +17163,7 @@ async function renderCrew() {
       ? `${athletes.length} athlete${athletes.length === 1 ? "" : "s"} out injured`
       : groupId === "elite" ? `${athletes.length} rider${athletes.length === 1 ? "" : "s"}`
       : `${athletes.length} student${athletes.length === 1 ? "" : "s"}`;
-    return `<section class="group-column group-${groupId}" data-group="${groupId}"><div class="group-head"><div><div class="panel-title">${label}</div><div class="panel-meta">${groupMeta}</div></div></div><div class="group-list">${students}</div></section>`;
+    return `<section class="group-column group-${groupId}" data-group="${groupId}"><div class="group-head"><div><div class="panel-title">${escapeHtml(label)}</div><div class="panel-meta">${groupMeta}</div></div><button class="group-rename-btn" type="button" data-rename-group="${groupId}" aria-label="Rename ${escapeHtml(label)}" title="Rename group">✎</button></div><div class="group-list">${students}</div></section>`;
   }).join("");
   const options = available.map((athlete) => `<option value="${athlete.id}">${escapeHtml(athlete.display_name)}</option>`).join("");
   document.querySelector("#view").innerHTML = `
@@ -17178,6 +17209,7 @@ async function renderCrew() {
   });
   document.querySelectorAll("[data-remove-athlete-group]").forEach((button) => button.addEventListener("click", () => removeAthleteFromGroup(button.dataset.removeAthleteGroup, button.dataset.removeGroup)));
   document.querySelectorAll("[data-rider-access-toggle]").forEach(button => button.addEventListener("click", toggleRiderFeatureAccess));
+  document.querySelectorAll("[data-rename-group]").forEach((button) => button.addEventListener("click", () => renameCoachGroup(button.dataset.renameGroup)));
   document.querySelectorAll("[data-rider-level]").forEach((select) => {
     select.dataset.previous = select.value;
     select.addEventListener("change", saveRiderLevel);
