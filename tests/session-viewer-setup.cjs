@@ -35,6 +35,7 @@ const renderers = [...new Set(extract('navigate').match(/\brender[A-Z]\w+/g))];
           sessionOpenDailyVenues: new Set(), sessionOpenAssignmentSections: new Set(), loadingOverlayToken: 0,
           videoReviewRecordedReplies: new Map(), videoReviewMedia: new Map(),
         };
+        window.markViewNotificationsRead = () => {};
         window.liveRun = null; window.qaSession = null; window.qaHoldPlan = false; window.qaPendingPlans = []; window.qaRenderTasks = [];
         window.coachGroups = [['monday', 'Monday Team'], ['tuesday', 'Tuesday Team'], ['wednesday', 'Wednesday Team']];
         window.contestPrepGroupId = 'contest_prep';

@@ -13327,3 +13327,6 @@ html[data-theme="light"] .coach-shell #view[data-view="videoReviews"] .coach-rev
   .coach-review-views.has-reference .coach-review-stage { aspect-ratio: 16 / 9; }
   .coach-review-player:is(:fullscreen, .is-expanded) .coach-review-views.has-reference .coach-review-stage { max-height: 32dvh; }
 }
+.new-riders-panel { border-left: 3px solid var(--aqua); }
+.new-riders-names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.new-riders-names span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.78rem; }

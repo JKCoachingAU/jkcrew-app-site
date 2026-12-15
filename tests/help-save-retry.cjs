@@ -78,6 +78,7 @@ function fixture(role = 'athlete') {
     renderAthleteCoaching: async () => { f.renders++; if (f.renderFails) throw Error('List refresh failed'); }, renderAthleteHome() {},
     renderVideoReviews: async () => { f.renders++; if (f.renderFails) throw Error('List refresh failed'); }, renderStudentProfile() {},
     notify: (message, type) => f.notifications.push({ message, type }), messageFrom: error => error.message,
+    coachName: () => 'Coach JK',
   };
   vm.createContext(context); vm.runInContext(code, context);
   Object.assign(f, { state, form, button, submit: () => context[role === 'coach' ? 'replyToHelpRequest' : 'submitHelpRequest']({ preventDefault() {}, currentTarget: form }) });

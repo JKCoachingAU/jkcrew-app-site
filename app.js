@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.215";
+const RELEASE_VERSION = "2.14.216";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -628,8 +628,28 @@ const parsePbSeconds = (value = "") => {
   if (!match) return NaN;
   return (Number(match[1]) * 60) + Number(match[2]);
 };
+const DEFAULT_TEAM_TIMEZONE = "Australia/Brisbane";
+// Days and weeks follow the signed-in person's team clock (Brisbane unless the team chose another).
+const teamTimeZone = () => state.teamSettings?.timezone || DEFAULT_TEAM_TIMEZONE;
+const coachName = () => String(state.teamSettings?.coach_name || "Coach JK").replace(/[<>&"'`]/g, "").trim() || "your coach";
+const zoneOffsetMinutes = (timeZone, date) => {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    .formatToParts(date).reduce((all, part) => ({ ...all, [part.type]: part.value }), {});
+  const asUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour) % 24, Number(parts.minute), Number(parts.second));
+  return Math.round((asUtc - date.getTime()) / 60000);
+};
+// The instant a team-local calendar date begins, as an ISO string with its UTC offset.
+const teamMidnightIso = (dateString, timeZone = teamTimeZone()) => {
+  const [year, month, day] = String(dateString).split("-").map(Number);
+  const guess = Date.UTC(year, month - 1, day);
+  let offset = zoneOffsetMinutes(timeZone, new Date(guess));
+  offset = zoneOffsetMinutes(timeZone, new Date(guess - offset * 60000));
+  const sign = offset < 0 ? "-" : "+";
+  const abs = Math.abs(offset);
+  return `${dateString}T00:00:00${sign}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")}`;
+};
 const brisbaneDateParts = (date = new Date()) => new Intl.DateTimeFormat("en-AU", {
-  timeZone: "Australia/Brisbane",
+  timeZone: teamTimeZone(),
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
@@ -652,9 +672,9 @@ const shiftDateString = (dateString, days) => {
   return date.toISOString().slice(0, 10);
 };
 const nextWeekStartDate = () => shiftDateString(weekStartDate(), 7);
-const weekStartIso = () => `${weekStartDate()}T00:00:00+10:00`;
+const weekStartIso = () => teamMidnightIso(weekStartDate());
 const weekEndDate = () => new Date(new Date(weekStartIso()).getTime() + (6 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
-const weekLabel = () => new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", timeZone: "Australia/Brisbane" }).format(new Date(`${weekStartDate()}T00:00:00+10:00`));
+const weekLabel = () => new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${weekStartDate()}T00:00:00Z`));
 const messageFrom = (error, fallback = "Something went wrong. Please try again.") => {
   if (!error) return fallback;
   if (typeof error === "string") {
@@ -1779,6 +1799,41 @@ function renderBootRecovery(message = "The app could not finish loading.") {
   });
 }
 
+function readCachedTeamSettings(userId) {
+  try {
+    const cached = JSON.parse(localStorage.getItem(`jkcrew-team-settings:${userId}`) || "null");
+    return cached && typeof cached.timezone === "string" ? cached : null;
+  } catch { return null; }
+}
+
+function validTimeZone(timeZone) {
+  try { new Intl.DateTimeFormat("en-AU", { timeZone }); return true; } catch { return false; }
+}
+
+async function loadTeamSettings(userId) {
+  const apply = (settings) => {
+    if (state.user?.id !== userId || !settings) return;
+    state.teamSettings = {
+      timezone: validTimeZone(settings.timezone) ? settings.timezone : "Australia/Brisbane",
+      coach_name: String(settings.coach_name || "").slice(0, 60),
+      country_code: String(settings.country_code || ""),
+    };
+  };
+  const cached = readCachedTeamSettings(userId);
+  if (cached) apply(cached);
+  const request = (async () => {
+    const { data, error } = await withTimeout(client.rpc("get_my_team_settings"), "Team settings", 8000);
+    if (error || !data || typeof data !== "object" || Array.isArray(data) || typeof data.timezone !== "string") return;
+    if (state.user?.id !== userId) return;
+    const changedZone = cached && cached.timezone !== data.timezone;
+    apply(data);
+    try { localStorage.setItem(`jkcrew-team-settings:${userId}`, JSON.stringify({ timezone: data.timezone, coach_name: data.coach_name, country_code: data.country_code })); } catch {}
+    if (changedZone && state.sessionReadyUserId === userId) void navigate(state.view);
+  })().catch((error) => console.warn("Team settings unavailable; using Brisbane time", error));
+  // First launch waits for the team clock so the first week shown is the right one.
+  if (!cached) await request;
+}
+
 async function handleSession(session) {
   const setupVersion = state.sessionSetupVersion = (state.sessionSetupVersion || 0) + 1;
   state.trainingViewGesture?.cancel?.();
@@ -1831,6 +1886,7 @@ async function handleSession(session) {
       privateToast.textContent = "";
       privateToast.className = "toast";
     }
+    state.teamSettings = null;
     state.coachAccountAccess = null;
     state.coachAccessCheckedAt = 0;
     state.coachAccessRequest = null;
@@ -1904,11 +1960,13 @@ async function handleSession(session) {
     }
     await refreshRiderFeatureAccess({ force: true, enforce: false });
     if (!isCurrent()) return;
+    await loadTeamSettings(nextUserId);
+    if (!isCurrent()) return;
     recordMyAppOpen();
     applyTheme(data.app_theme);
     const pushView = new URL(window.location.href).searchParams.get("push");
     state.recoveryOpenCheckin = riderRecoveryActive() && new URL(window.location.href).searchParams.get("checkin") === "today";
-    const allowedPushViews = new Set(["home", "coaching", "board", "challenges", "contests", "uciSchedule", "command", "videoReviews", "parentWeek", "parentCoaching", "parentCalendar", "parentMore"]);
+    const allowedPushViews = new Set(["home", "coaching", "board", "challenges", "contests", "uciSchedule", "command", "videoReviews", "parentWeek", "parentCoaching", "parentCalendar", "parentMore", ...(data.is_platform_owner ? ["teams"] : [])]);
     state.view = allowedPushViews.has(pushView) ? pushView : (isCoachRole(data.role) ? "command" : "home");
     if (riderRecoveryActive() || riderFeaturesDisabled() || riderFeatureAccessUnknown()) state.view = "home";
     if (pushView) {
@@ -2066,7 +2124,23 @@ function authHeroMarkup() {
       </section>`;
 }
 
+// An invite link (?invite=CODE&as=athlete|parent|coach|assistant_coach) opens sign-up with the code filled in.
+function readInviteLink() {
+  try {
+    const url = new URL(window.location.href);
+    const code = String(url.searchParams.get("invite") || "").trim().toUpperCase();
+    const role = String(url.searchParams.get("as") || "athlete");
+    if (!/^[0-9A-F]{32}$/.test(code) || !["athlete", "parent", "coach", "assistant_coach"].includes(role)) return null;
+    return { code, role };
+  } catch { return null; }
+}
+
 function renderAuth(mode = "login", message = "") {
+  const pendingInvite = readInviteLink();
+  if (pendingInvite && !state.inviteLinkOpened && mode === "login" && (!message || message === "Checking JKCREW connection...")) {
+    state.inviteLinkOpened = true;
+    mode = "signup";
+  }
   state.passwordRecoveryActive = false;
   cancelScreenLoading();
   app.innerHTML = `
@@ -2097,7 +2171,7 @@ function renderAuth(mode = "login", message = "") {
               <div class="field hidden" id="coach-invite-field" hidden><label for="coach-invite-code">Team invite code</label><input id="coach-invite-code" name="inviteCode" maxlength="100" autocomplete="off" autocapitalize="characters" placeholder="Code from your head coach"></div>
               <p class="form-note">All coach accounts need platform-owner approval before app access. Your country does not join you to a team.</p>
             </div>
-            <div class="field ${mode === "signup" ? "" : "hidden"}" id="member-team-code-field"><label for="member-team-code">Team invite code <small>(optional)</small></label><input id="member-team-code" name="registrationInviteCode" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code from your coach"><small class="field-hint">Paste all 32 characters from your coach’s code for your account type.</small></div>
+            <div class="field ${mode === "signup" ? "" : "hidden"}" id="member-team-code-field"><label for="member-team-code">Team invite code</label><input id="member-team-code" name="registrationInviteCode" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code from your coach"><small class="field-hint">Open the invite link your coach sent, or paste all 32 characters of their code.</small></div>
             <div class="field">
               <label for="email">Email</label>
               <input id="email" name="email" type="email" inputmode="email" autocapitalize="none" spellcheck="false" enterkeyhint="next" required autocomplete="email" placeholder="you@example.com">
@@ -2131,9 +2205,21 @@ function renderAuth(mode = "login", message = "") {
     memberField.hidden = mode !== "signup" || coach;
     memberField.classList.toggle("hidden", memberField.hidden);
     memberCode.disabled = memberField.hidden;
+    memberCode.required = !memberField.hidden;
   };
   document.querySelector("#role")?.addEventListener("change", updateCoachSignupFields);
   document.querySelector("#coach-team-role")?.addEventListener("change", updateCoachSignupFields);
+  if (mode === "signup" && pendingInvite) {
+    const roleSelect = document.querySelector("#role");
+    if (pendingInvite.role === "coach" || pendingInvite.role === "assistant_coach") {
+      roleSelect.value = "coach";
+      document.querySelector("#coach-team-role").value = pendingInvite.role;
+      document.querySelector("#coach-invite-code").value = pendingInvite.code;
+    } else {
+      roleSelect.value = pendingInvite.role;
+      document.querySelector("#member-team-code").value = pendingInvite.code;
+    }
+  }
   updateCoachSignupFields();
   document.querySelector("#forgot-password")?.addEventListener("click", () => renderForgotPassword("", document.querySelector("#email")?.value || ""));
 }
@@ -2426,6 +2512,7 @@ async function handleAuth(event, mode) {
     if (role === "coach" && !["head_coach", "coach", "assistant_coach"].includes(teamRole)) return showAuthFormMessage(authForm, "Choose your team role.");
     if (role === "coach" && teamRole === "head_coach" && !teamName) return showAuthFormMessage(authForm, "Add your team name.");
     if (role === "coach" && teamRole !== "head_coach" && !inviteCode) return showAuthFormMessage(authForm, "Add the invite code from your head coach.");
+    if (role !== "coach" && !inviteCode) return showAuthFormMessage(authForm, "Ask your coach for your team invite link or code. Every rider and parent account joins a team.");
     if (inviteCode && !/^[0-9a-f]{32}$/i.test(inviteCode)) return showAuthFormMessage(authForm, signupInviteMessage(role, teamRole));
     const { data: signupData, error: signupError } = await withTimeout(
       client.functions.invoke("create-jkcrew-account", {
@@ -2467,6 +2554,10 @@ async function handleAuth(event, mode) {
       renderAuth("login", "Account created. Sign in with your new email and password.");
       document.querySelector("#email").value = email;
     }
+    try {
+      const cleanUrl = new URL(window.location.href);
+      if (cleanUrl.searchParams.has("invite")) { cleanUrl.searchParams.delete("invite"); cleanUrl.searchParams.delete("as"); window.history.replaceState({}, "", cleanUrl.href); }
+    } catch {}
     notify(role === "coach" ? "Coach account created. Platform-owner approval is required before app access." : "Welcome to JKCREW. Your account is ready.");
   } catch (error) {
     if (authForm.isConnected === false) return;
@@ -2818,7 +2909,7 @@ function whatsNewItems(role = "athlete") {
   ];
   return [
     ["01", "Your Notification Centre", "Battle, coaching, sheet and event updates now stay together under the bell."],
-    ["02", "Private Trick Reviews", "Tap GET HELP on Home to send a short clip and receive Coach JK's video feedback."],
+    ["02", "Private Trick Reviews", ("Tap GET HELP on Home to send a short clip and receive " + coachName() + "'s video feedback.")],
     ["03", "Battles + Challenges", "Battle in two or three teams, with up to six riders per side, and complete weekly targets for points."],
     ["04", "Smarter Sheets", "Cleaner sections, Lines and saved Daily lists for every location."],
     ["05", "Bigger Earned Moments", "Weekly challenge wins and park crowns now get a proper celebration."],
@@ -3033,7 +3124,7 @@ async function mountPushSetupPrompt() {
     <div class="push-setup-icon" aria-hidden="true">🔔</div>
     <div class="push-setup-copy">
       <strong>Turn on JKCREW notifications</strong>
-      <span>Get daily Coach JK hype, trick completion updates, list requests and approval alerts.</span>
+      <span>Get daily ${coachName()} hype, trick completion updates, list requests and approval alerts.</span>
     </div>
     <div class="push-setup-actions">
       <button class="primary-btn" type="button" id="push-setup-enable">${escapeHtml(actionLabel)}</button>
@@ -5575,20 +5666,20 @@ function athleteHelpHasReply(request = {}) {
 }
 
 function athleteHelpStatusInfo(request = {}, unreadIds = new Set()) {
-  if (!athleteHelpHasReply(request)) return { key: "waiting", label: "With Coach JK", detail: "Waiting for feedback" };
+  if (!athleteHelpHasReply(request)) return { key: "waiting", label: ("With " + coachName() + ""), detail: "Waiting for feedback" };
   if (unreadIds.has(request.id)) return { key: "new", label: "New feedback", detail: "Ready to watch" };
   if ((request.status || "") === "reviewed") return { key: "reviewed", label: "Reviewed", detail: "Saved in your history" };
-  return { key: "ready", label: "Feedback ready", detail: "Coach JK has replied" };
+  return { key: "ready", label: "Feedback ready", detail: ("" + coachName() + " has replied") };
 }
 
 function athleteHelpReviewRowHtml(request = {}, index = 0, unreadIds = new Set()) {
   const status = athleteHelpStatusInfo(request, unreadIds);
   const responseType = request.coach_video_storage_path
-    ? "Video feedback from Coach JK"
+    ? ("Video feedback from " + coachName() + "")
     : request.coach_comment
-      ? "Written feedback from Coach JK"
+      ? ("Written feedback from " + coachName() + "")
       : athleteHelpHasReply(request)
-        ? "Feedback from Coach JK"
+        ? ("Feedback from " + coachName() + "")
         : "Your private trick clip";
   return `<button type="button" class="coaching-review-row status-${status.key} ${index >= 6 ? "is-older" : ""}" data-athlete-review-open="${escapeHtml(request.id)}" data-review-group="${athleteHelpHasReply(request) ? "returned" : "waiting"}" data-review-order="${index}" aria-expanded="false" aria-controls="athlete-review-viewer-${escapeHtml(request.id)}" ${index >= 6 ? "hidden" : ""}>
     <span class="coaching-review-thumb" aria-hidden="true"><span>▶</span></span>
@@ -5602,7 +5693,7 @@ function athleteHelpReviewInboxHtml(requests = [], unreadIds = new Set()) {
   const waiting = requests.filter((request) => !athleteHelpHasReply(request)).length;
   const returned = requests.length - waiting;
   if (!requests.length) return `<section class="panel coaching-review-inbox">
-    <div class="coaching-inbox-head"><div><div class="eyebrow">Your private inbox</div><h2>My reviews</h2><p>Your sent clips and Coach JK's feedback will stay organised here.</p></div></div>
+    <div class="coaching-inbox-head"><div><div class="eyebrow">Your private inbox</div><h2>My reviews</h2><p>Your sent clips and ${coachName()}'s feedback will stay organised here.</p></div></div>
     <div class="coaching-empty-state"><span aria-hidden="true">▶</span><strong>No reviews yet</strong><p>Choose a short clip above and send your first trick question.</p></div>
   </section>`;
   return `<section class="panel coaching-review-inbox" aria-labelledby="coaching-review-history-title">
@@ -5624,7 +5715,7 @@ function helpUploadSection(requests) {
   return `<section class="panel help-section coaching-composer video-analysis-hub" aria-labelledby="video-analysis-title">
     <div class="video-analysis-head coaching-composer-head">
       <div class="coaching-composer-icon" aria-hidden="true">+</div>
-      <div><div class="eyebrow">Private coaching</div><h2 id="video-analysis-title">Send a new clip</h2><p>One short attempt. One clear question. Coach JK will send focused feedback back to this inbox.</p></div>
+      <div><div class="eyebrow">Private coaching</div><h2 id="video-analysis-title">Send a new clip</h2><p>One short attempt. One clear question. ${coachName()} will send focused feedback back to this inbox.</p></div>
       <span class="coaching-limit-pill">60 sec max</span>
     </div>
     <form id="help-request-form" class="help-form video-analysis-form" novalidate>
@@ -5634,11 +5725,11 @@ function helpUploadSection(requests) {
           <video id="help-video-preview" class="help-video video-analysis-preview" controls playsinline preload="metadata" hidden></video>
           <div id="help-video-meta" class="video-analysis-file-meta" aria-live="polite">Your selected clip will preview here.</div>
         </div>
-        <div class="field coaching-question-column"><label for="help-question">2. What should Coach JK look at?</label><textarea id="help-question" name="question" required maxlength="500" placeholder="Example: My front wheel keeps dropping on this 540. Can you check my head and shoulder position?"></textarea><small>Tell Coach JK the one thing you want checked most.</small></div>
+        <div class="field coaching-question-column"><label for="help-question">2. What should ${coachName()} look at?</label><textarea id="help-question" name="question" required maxlength="500" placeholder="Example: My front wheel keeps dropping on this 540. Can you check my head and shoulder position?"></textarea><small>Tell ${coachName()} the one thing you want checked most.</small></div>
       </div>
       <div class="coaching-send-row">
-        <div class="video-analysis-privacy"><span aria-hidden="true">🔒</span><p>Private between you, Coach JK and your linked parent.</p></div>
-        <button class="primary-btn video-analysis-send" type="submit">Send video to Coach JK</button>
+        <div class="video-analysis-privacy"><span aria-hidden="true">🔒</span><p>Private between you, ${coachName()} and your linked parent.</p></div>
+        <button class="primary-btn video-analysis-send" type="submit">Send video to ${coachName()}</button>
       </div>
     </form>
   </section>`;
@@ -5667,7 +5758,7 @@ function athleteReviewViewerHtml(request = {}, media = {}) {
     </div>
     <div class="coaching-viewer-feedback ${hasReply ? "has-reply" : "is-waiting"}">
       <div class="coaching-feedback-mark" aria-hidden="true">${hasReply ? "JK" : "…"}</div>
-      <div><div class="eyebrow">${hasReply ? "Coach JK feedback" : "Review status"}</div><h3>${hasReply ? "Your next correction" : "Coach JK has your clip"}</h3>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : `<p>${hasReply ? "Coach JK returned a video response. Watch it above, then try the cue in your next session." : "Your private review is in the queue. You will be notified when feedback is ready."}</p>`}</div>
+      <div><div class="eyebrow">${hasReply ? ("" + coachName() + " feedback") : "Review status"}</div><h3>${hasReply ? "Your next correction" : ("" + coachName() + " has your clip")}</h3>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : `<p>${hasReply ? ("" + coachName() + " returned a video response. Watch it above, then try the cue in your next session.") : "Your private review is in the queue. You will be notified when feedback is ready."}</p>`}</div>
     </div>
   </section>`;
 }
@@ -5853,7 +5944,7 @@ function athleteAttention(athlete, data = {}) {
 
 function daysAwayLabel(value) {
   const start = new Date(value);
-  const today = new Date(`${localDate()}T00:00:00+10:00`);
+  const today = new Date(teamMidnightIso(localDate()));
   const target = new Date(start);
   target.setHours(0, 0, 0, 0);
   const days = Math.round((target - today) / (1000 * 60 * 60 * 24));
@@ -6119,7 +6210,7 @@ function weeklyNotificationControlsHtml(commandData = {}) {
       <label><input type="checkbox" name="parentSummaries" ${settings.parent_summaries_enabled !== false ? "checked" : ""}> Send to linked parents</label>
       <label><input type="checkbox" name="onlineSummaries" ${settings.online_rider_summaries_enabled !== false ? "checked" : ""}> Send to online riders</label>
       <label><input type="checkbox" name="inactiveSummaries" ${settings.inactive_rider_summaries_enabled ? "checked" : ""}> Include inactive riders</label>
-      <div class="settings-callout">Scheduled target: Sunday 7:30pm Australia/Brisbane. History this week: ${sent} sent · ${drafts} drafts/previews.</div>
+      <div class="settings-callout">Scheduled target: Sunday 7:30pm ${escapeHtml(teamTimeZone().replace(/_/g, " "))} time. History this week: ${sent} sent · ${drafts} drafts/previews.</div>
       <button class="primary-btn" type="submit">Save notification settings</button>
     </form>
     <div class="settings-divider"></div>
@@ -7667,7 +7758,7 @@ async function renderChallenges({ background = false } = {}) {
     <div class="page-head rider-challenges-head"><div><div class="eyebrow">Weekly competition</div><h1><span>Challenges</span></h1><p>Complete the weekly target or battle another rider to see who earns the most sheet points.</p></div><span class="rider-challenges-bolt" aria-hidden="true">⚡</span></div>
     ${typeof JKCrewActiveBattles !== "undefined" ? JKCrewActiveBattles.sectionHtml() : ""}
     <section class="panel weekly-challenge-card ${weeklyChallenge ? "" : "challenge-empty"}">
-      <div class="panel-head"><div><div class="panel-title">${escapeHtml(weeklyChallenge?.title || "Next weekly challenge")}</div><div class="panel-meta">${weeklyChallenge ? `Weekly challenge · ${challengeReward} point reward` : "Coach JK is preparing the next crew target"}</div></div>${weeklyChallenge ? `<span class="pill">${challengeProgress}/${challengeTarget}</span>` : ""}</div>
+      <div class="panel-head"><div><div class="panel-title">${escapeHtml(weeklyChallenge?.title || "Next weekly challenge")}</div><div class="panel-meta">${weeklyChallenge ? `Weekly challenge · ${challengeReward} point reward` : ("" + coachName() + " is preparing the next crew target")}</div></div>${weeklyChallenge ? `<span class="pill">${challengeProgress}/${challengeTarget}</span>` : ""}</div>
       <h2>${escapeHtml(weeklyChallenge?.description || "A fresh BMX challenge is coming soon")}</h2><p>${weeklyChallenge ? (isPerfectionist ? `Land all 10 attempts on each of your ${challengeTarget} Percentage tricks to earn ${challengeReward} extra leaderboard points.` : `Complete ${challengeTarget} ${escapeHtml(categoryInfo[weeklyChallenge.category]?.label || weeklyChallenge.category)} item${challengeTarget === 1 ? "" : "s"} from your training sheet to earn ${challengeReward} leaderboard points.`) : "Your session sheet remains available while you wait."}</p>
       <div class="xp-bar" aria-label="Weekly challenge progress"><span style="width:${challengePercent}%"></span></div>
       ${weeklyChallenge ? `<div class="challenge-progress-copy"><strong>${challengeCompleted ? `Challenge complete · +${challengeReward} pts` : challengeProgress >= challengeTarget ? "Target reached · reward not yet confirmed" : `${challengeTarget - challengeProgress} to go`}</strong><span>${challengePercent}%</span></div>` : ""}
@@ -8102,7 +8193,7 @@ function athleteCoachingCtaHtml(requests = []) {
   const waiting = requests.filter((request) => !["replied", "reviewed"].includes(request.status || "open")).length;
   return `<section class="athlete-coaching-cta panel">
     <div class="coaching-cta-icon" aria-hidden="true">▶</div>
-    <div class="coaching-cta-copy"><div class="eyebrow">Private video coaching</div><h2>Get help with a trick</h2><p>Send Coach JK a short riding clip and get voice, drawing or written feedback back here.</p><div class="coaching-cta-status">${waiting ? `${waiting} waiting for review` : "Ready when you need help"}${unread ? ` · ${unread} new ${unread === 1 ? "reply" : "replies"}` : ""}</div></div>
+    <div class="coaching-cta-copy"><div class="eyebrow">Private video coaching</div><h2>Get help with a trick</h2><p>Send ${coachName()} a short riding clip and get voice, drawing or written feedback back here.</p><div class="coaching-cta-status">${waiting ? `${waiting} waiting for review` : "Ready when you need help"}${unread ? ` · ${unread} new ${unread === 1 ? "reply" : "replies"}` : ""}</div></div>
     <button id="open-athlete-coaching" class="primary-btn coaching-cta-button" type="button">GET HELP — SEND VIDEO${unread ? `<span class="coaching-reply-badge" aria-label="${unread} unread coach ${unread === 1 ? "reply" : "replies"}">${unread}</span>` : ""}</button>
   </section>`;
 }
@@ -8110,7 +8201,7 @@ function athleteCoachingCtaHtml(requests = []) {
 function athleteRunBuilderCtaHtml() {
   return `<section class="athlete-run-builder-cta panel">
     <div class="run-builder-cta-icon" aria-hidden="true">↗</div>
-    <div><div class="eyebrow">Contests & run plans</div><h2>Build your next run</h2><p>Put a park photo on screen, map every ramp and trick, then save the route for Coach JK to review.</p></div>
+    <div><div class="eyebrow">Contests & run plans</div><h2>Build your next run</h2><p>Put a park photo on screen, map every ramp and trick, then save the route for ${coachName()} to review.</p></div>
     <button id="open-home-run-builder" class="primary-btn" type="button">OPEN RUN BUILDER</button>
   </section>`;
 }
@@ -8123,7 +8214,7 @@ async function renderAthleteCoaching() {
   const unreadIds = new Set(returnedHelpRequestIds(requests).filter((id) => !seen.has(id)));
   rememberCoachingReplies(requests);
   document.querySelector("#view").innerHTML = `
-    <div class="page-head coaching-page-head"><div><div class="eyebrow">Private coaching</div><h1>Get trick <span>help</span></h1><p>A clean private space for your clips, Coach JK's video breakdowns and the one cue to take into your next session.</p></div><button class="secondary-btn" id="back-to-athlete-home" type="button">Back home</button></div>
+    <div class="page-head coaching-page-head"><div><div class="eyebrow">Private coaching</div><h1>Get trick <span>help</span></h1><p>A clean private space for your clips, ${coachName()}'s video breakdowns and the one cue to take into your next session.</p></div><button class="secondary-btn" id="back-to-athlete-home" type="button">Back home</button></div>
     <div class="coaching-page-layout">${helpUploadSection(requests)}${athleteHelpReviewInboxHtml(requests, unreadIds)}</div>`;
   document.querySelector("#back-to-athlete-home")?.addEventListener("click", () => navigate("home"));
   bindHelpRequestForm();
@@ -8653,7 +8744,7 @@ async function getParentRiderContext() {
 }
 
 function parentWaitingHtml() {
-  return `<div class="page-head parent-page-head"><div><div class="eyebrow">JKCREW family</div><h1>Waiting to be <span>linked</span></h1><p>Your parent account is ready. Coach JK needs to link it to a rider before progress appears here.</p></div></div>
+  return `<div class="page-head parent-page-head"><div><div class="eyebrow">JKCREW family</div><h1>Waiting to be <span>linked</span></h1><p>Your parent account is ready. ${coachName()} needs to link it to a rider before progress appears here.</p></div></div>
     <section class="panel parent-waiting-card">
       ${avatarHtml(state.profile, "profile-avatar")}
       <div><div class="panel-title">Your family dashboard is ready</div><p class="subcopy">Once linked, you will see the current week, private coaching feedback, events, points and training history without being able to change the rider's sheet.</p></div>
@@ -8717,9 +8808,9 @@ function bindParentPageActions() {
 
 function parentLatestCoachMessageHtml(messages = []) {
   const message = messages[0];
-  if (!message) return `<div class="parent-empty-note"><strong>No new coach message</strong><span>Updates from Coach JK will appear here.</span></div>`;
+  if (!message) return `<div class="parent-empty-note"><strong>No new coach message</strong><span>Updates from ${coachName()} will appear here.</span></div>`;
   return `<article class="parent-coach-update" data-coach-message-card="${escapeHtml(message.id)}">
-    <div class="parent-card-kicker"><span>Coach JK</span><small>${dateLabel(message.sent_at)}</small></div>
+    <div class="parent-card-kicker"><span>${coachName()}</span><small>${dateLabel(message.sent_at)}</small></div>
     <p>${escapeHtml(message.message)}</p>
     <button class="parent-text-action" type="button" data-parent-open-view="parentCoaching">Open Coaching</button>
   </article>`;
@@ -8739,7 +8830,7 @@ function parentNextItemHtml(items = []) {
 function parentLatestFeedbackHtml(requests = []) {
   const feedback = requests.find(athleteHelpHasReply);
   if (!feedback) return `<div class="parent-empty-note"><strong>No returned video feedback yet</strong><span>Coach replies will stay private to your family and coach.</span></div>`;
-  return `<article class="parent-feedback-preview"><div class="parent-card-kicker"><span>Video feedback returned</span><small>${dateLabel(feedback.replied_at || feedback.created_at)}</small></div><strong>${escapeHtml(feedback.question || "Trick review")}</strong>${feedback.coach_comment ? `<p>${escapeHtml(feedback.coach_comment)}</p>` : `<p>Coach JK returned a private video reply.</p>`}<button class="parent-text-action" type="button" data-parent-open-view="parentCoaching">Watch feedback</button></article>`;
+  return `<article class="parent-feedback-preview"><div class="parent-card-kicker"><span>Video feedback returned</span><small>${dateLabel(feedback.replied_at || feedback.created_at)}</small></div><strong>${escapeHtml(feedback.question || "Trick review")}</strong>${feedback.coach_comment ? `<p>${escapeHtml(feedback.coach_comment)}</p>` : `<p>${coachName()} returned a private video reply.</p>`}<button class="parent-text-action" type="button" data-parent-open-view="parentCoaching">Watch feedback</button></article>`;
 }
 
 function parentRecentActivityHtml(assignments = [], assignmentAttempts = [], awards = [], sessions = []) {
@@ -8966,7 +9057,7 @@ async function renderParentWeek() {
 
 function parentCoachMessageListHtml(messages = []) {
   if (!messages.length) return `<div class="parent-empty-note"><strong>No coach messages yet</strong><span>Private updates sent to your family will stay here.</span></div>`;
-  return `<div class="parent-coach-message-list">${messages.map((message) => `<article><div class="parent-card-kicker"><span>${escapeHtml(message.sender_name || "Coach JK")}</span><small>${dateLabel(message.sent_at)}</small></div><p>${escapeHtml(message.message)}</p></article>`).join("")}</div>`;
+  return `<div class="parent-coach-message-list">${messages.map((message) => `<article><div class="parent-card-kicker"><span>${escapeHtml(message.sender_name || ("" + coachName() + ""))}</span><small>${dateLabel(message.sent_at)}</small></div><p>${escapeHtml(message.message)}</p></article>`).join("")}</div>`;
 }
 
 async function renderParentCoaching() {
@@ -8984,9 +9075,9 @@ async function renderParentCoaching() {
   document.querySelector("#view").innerHTML = `
     ${parentChildSwitcherHtml(context)}
     ${parentPageHeadHtml("Private coaching", "Coach", "updates", `Messages and video feedback for ${firstName(context.selected)}. Nothing from the public crew feed appears here.`)}
-    <section class="panel parent-privacy-strip"><span aria-hidden="true">●</span><div><strong>Private family view</strong><small>Visible only to the linked parent, rider and Coach JK.</small></div></section>
+    <section class="panel parent-privacy-strip"><span aria-hidden="true">●</span><div><strong>Private family view</strong><small>Visible only to the linked parent, rider and ${coachName()}.</small></div></section>
     <div class="parent-coaching-grid">
-      <section class="panel parent-coaching-panel"><div class="parent-section-head"><div><span>Messages</span><h2>Coach JK</h2></div><b>${messages.length}</b></div>${parentCoachMessageListHtml(messages)}</section>
+      <section class="panel parent-coaching-panel"><div class="parent-section-head"><div><span>Messages</span><h2>${coachName()}</h2></div><b>${messages.length}</b></div>${parentCoachMessageListHtml(messages)}</section>
       <section class="panel parent-coaching-panel"><div class="parent-section-head"><div><span>Video analysis</span><h2>Trick feedback</h2></div><b>${returned.length} returned · ${waiting} waiting</b></div><div class="help-list parent-help-list">${helpRequestsHtml(helpRequests, "parent")}</div></section>
     </div>`;
   bindParentPageActions();
@@ -9017,7 +9108,7 @@ async function renderParentCalendar() {
   document.querySelector("#view").innerHTML = `
     ${parentChildSwitcherHtml(context)}
     ${parentPageHeadHtml("Coaching timetable", "Training", "schedule", `Upcoming coaching sessions, lesson times and venue updates for ${firstName(context.selected)}. Competition dates stay under Contests.`)}
-    <section class="panel parent-calendar-panel"><div class="parent-section-head"><div><span>Upcoming training</span><h2>Next coaching sessions</h2></div><b>${upcoming.length}</b></div><div class="parent-agenda-list">${upcoming.length ? upcoming.map(parentAgendaItemHtml).join("") : `<div class="parent-empty-note"><strong>No coaching sessions scheduled</strong><span>New lesson times, venue changes and training tasks from Coach JK will appear here.</span></div>`}</div></section>
+    <section class="panel parent-calendar-panel"><div class="parent-section-head"><div><span>Upcoming training</span><h2>Next coaching sessions</h2></div><b>${upcoming.length}</b></div><div class="parent-agenda-list">${upcoming.length ? upcoming.map(parentAgendaItemHtml).join("") : `<div class="parent-empty-note"><strong>No coaching sessions scheduled</strong><span>New lesson times, venue changes and training tasks from ${coachName()} will appear here.</span></div>`}</div></section>
     <section class="panel parent-calendar-panel"><div class="parent-section-head"><div><span>Training</span><h2>Recent sessions</h2></div><b>${sessions.length}</b></div><div class="parent-session-agenda">${sessions.length ? sessions.map((session) => `<article><div><strong>${dateLabel(session.started_at)}</strong><small>${session.ended_at ? `Finished ${dateLabel(session.ended_at)}` : "Session still live"}</small></div><span>${Number(session.total_points || 0)} pts</span></article>`).join("") : `<div class="parent-empty-note"><strong>No sessions recorded</strong><span>Completed training sessions will appear here.</span></div>`}</div></section>
     ${pastItems.length ? `<details class="panel parent-calendar-history"><summary><span><strong>Completed training items</strong><small>${pastItems.length} recent item${pastItems.length === 1 ? "" : "s"}</small></span><b>Open</b></summary><div class="parent-agenda-list">${pastItems.map(parentAgendaItemHtml).join("")}</div></details>` : ""}`;
   bindParentPageActions();
@@ -9043,7 +9134,7 @@ async function renderParentMore() {
       <section class="panel parent-more-card"><div class="parent-more-icon">+</div><div><span>Rider library</span><h2>Tricktionary</h2><p>${entries.filter(entry => entry.count > 0).length} ticked tricks · Daily PB ${formatPbTime(athlete.daily_pb_seconds)}</p></div><button class="secondary-btn" type="button" data-parent-open-view="tricktionary">Open Tricktionary</button></section>
       <section class="panel parent-more-card"><div class="parent-more-icon">H</div><div><span>Read-only records</span><h2>Training history</h2><p>Previous weekly sheets, attempts and completed tricks.</p></div>${previousTrainingSheetsHtml(tricktionary)}</section>
       <section class="panel parent-more-card"><div class="parent-more-icon">R</div><div><span>Competition prep</span><h2>Run plans</h2><p>${runs.filter((run) => !run.archived_at).length} active plan${runs.filter((run) => !run.archived_at).length === 1 ? "" : "s"} saved for rider and coach review.</p></div><details class="parent-more-details"><summary>View run plans</summary><div class="run-list">${runPlansHtml(runs)}</div></details></section>
-      <section class="panel parent-more-card parent-safety-card"><div class="parent-more-icon">!</div><div><span>Safety & contact</span><h2>Need help?</h2><p>For a training concern, contact Coach JK through your usual coaching channel. For an emergency, call local emergency services first.</p></div></section>
+      <section class="panel parent-more-card parent-safety-card"><div class="parent-more-icon">!</div><div><span>Safety & contact</span><h2>Need help?</h2><p>For a training concern, contact ${coachName()} through your usual coaching channel. For an emergency, call local emergency services first.</p></div></section>
       <section class="panel parent-more-card"><div class="parent-more-icon">●</div><div><span>Notifications & account</span><h2>${pushState.enabled ? "Notifications are on" : "Check notification setup"}</h2><p>${pushState.enabled ? "This device can receive enabled JKCREW updates." : "Open account settings to enable notifications and manage your details."}</p></div><button class="primary-btn" type="button" data-parent-open-view="profile">Open account settings</button></section>
     </div>`;
   bindParentPageActions();
@@ -9067,7 +9158,7 @@ async function showParentNotificationDrawer() {
   try {
     const context = await getParentRiderContext();
     if (!context.selected) {
-      backdrop.querySelector(".parent-notification-loading").innerHTML = `<div class="parent-empty-note"><strong>No linked rider yet</strong><span>Updates will appear after Coach JK links your account.</span></div>`;
+      backdrop.querySelector(".parent-notification-loading").innerHTML = `<div class="parent-empty-note"><strong>No linked rider yet</strong><span>Updates will appear after ${coachName()} links your account.</span></div>`;
       return;
     }
     const [messages, helpRequests, dashboardItems] = await Promise.all([
@@ -10168,7 +10259,7 @@ async function renderBoard() {
     <section class="panel board-chat-panel jkc-crew-chat">
       <div class="jkc-chat-stripe" aria-hidden="true"></div>
       <div class="panel-head jkc-chat-head">
-        <div class="jkc-chat-title"><span class="jkc-chat-signal" aria-hidden="true">⌁</span><div><div class="panel-title">JKCREW CHAT</div><div class="panel-meta">Riders · reactions · Coach JK</div></div></div>
+        <div class="jkc-chat-title"><span class="jkc-chat-signal" aria-hidden="true">⌁</span><div><div class="panel-title">JKCREW CHAT</div><div class="panel-meta">Riders · reactions · ${coachName()}</div></div></div>
         <span class="jkc-chat-live"><i aria-hidden="true"></i>${boardChat.length} messages</span>
       </div>
       <div class="jkc-chat-callout"><span>⚡</span><div><strong>CREW ENERGY</strong><small>Share progress, back your mates and keep it positive.</small></div></div>
@@ -10488,7 +10579,7 @@ async function reportBoardPost(event) {
   const { error } = await client.from("crew_post_reports").upsert({ post_id: postId, reporter_id: state.user.id, reason: "Needs coach review", status: "open" }, { onConflict: "post_id,reporter_id" });
   if (error) { event.currentTarget.disabled = false; return notify(messageFrom(error), "error"); }
   event.currentTarget.textContent = "Reported";
-  notify("Sent privately to Coach JK for review.");
+  notify(("Sent privately to " + coachName() + " for review."));
 }
 
 async function dismissBoardReport(event) {
@@ -15429,7 +15520,7 @@ async function saveWeeklyNotificationSettings(event) {
     inactive_rider_summaries_enabled: form.get("inactiveSummaries") === "on",
     send_day: 0,
     send_time: "19:30",
-    timezone: "Australia/Brisbane",
+    timezone: teamTimeZone(),
     updated_at: new Date().toISOString(),
   }, { onConflict: "coach_id" });
   if (error) {
@@ -16989,13 +17080,15 @@ async function renderCrew() {
   document.querySelector("#view").innerHTML = `
     <div class="page-head"><div><div class="eyebrow">Coach dashboard</div><h1>Training <span>groups</span></h1><p>Drag students between groups, or click a student to open their profile.</p></div></div>
     <section class="coach-dashboard-top">${statCard("Total students", roster.length, "", "Assigned to your crew", "compact-stat-card")}${coachLiveActivityHtml(liveActivity)}</section>
+    ${available.length ? `<section class="panel new-riders-panel"><div class="panel-head"><div><div class="panel-title">New riders to add (${available.length})</div><div class="panel-meta">They joined your team with an invite. Add them, then drag them into a group.</div></div></div>
+      <div class="new-riders-names">${available.slice(0, 12).map((athlete) => `<span>${escapeHtml(athlete.display_name)}</span>`).join("")}${available.length > 12 ? `<span>+${available.length - 12} more</span>` : ""}</div></section>` : ""}
     <section class="groups-grid">${groupsHtml}</section>
     <section class="panel"><div class="panel-head"><div class="panel-title">Add an athlete</div><div class="panel-meta">They need an account first</div></div>
       ${available.length ? `<form id="add-athlete-form" class="trick-form"><div class="field"><label for="athlete-id">Available athletes</label><select id="athlete-id" name="athleteId">${options}</select></div><button class="primary-btn" type="submit">Add to crew</button></form>` : `<div class="empty">Every available athlete is already linked.</div>`}
     </section>
     <section class="panel"><div class="panel-head"><div><div class="panel-title">Create a student profile</div><div class="panel-meta">Makes their private login and adds them to your crew</div></div></div>
       <form id="create-student-form" class="student-account-form">
-        <div class="field"><label for="student-name">Student name</label><input id="student-name" name="displayName" required placeholder="Koby Carroll"></div>
+        <div class="field"><label for="student-name">Student name</label><input id="student-name" name="displayName" required placeholder="Rider name"></div>
         <div class="field"><label for="student-email">Student or parent email</label><input id="student-email" name="email" type="email" required placeholder="student@example.com"></div>
         <div class="field"><label for="student-password">Temporary password</label><input id="student-password" name="password" type="password" minlength="8" required placeholder="At least 8 characters"></div>
         <button class="primary-btn" type="submit">Create and add student</button>
@@ -19339,7 +19432,7 @@ async function submitHelpRequest(event) {
   if (!video?.size) return notify("Upload a trick video first.", "error");
   if (!supportedHelpVideoFile(video)) return notify("Choose an MP4, MOV, M4V, WebM or phone video file.", "error");
   if (video.size > RIDER_VIDEO_MAX_BYTES) return notify("Trim the video below 50MB before sending it.", "error");
-  if (!question) return notify("Tell Coach JK what you want checked in the clip.", "error");
+  if (!question) return notify(("Tell " + coachName() + " what you want checked in the clip."), "error");
   const signature = helpUploadDraftSignature(video, question);
   const button = formElement.querySelector("button");
   formElement.dataset.submitting = "true";
@@ -19407,7 +19500,7 @@ async function submitHelpRequest(event) {
       return;
     }
     clearHelpVideoPreview();
-    notify("Video sent privately to Coach JK.");
+    notify(("Video sent privately to " + coachName() + "."));
     if (state.view === originatingView && state.view === "coaching") await renderAthleteCoaching();
     else if (state.view === originatingView && state.view === "home") await renderAthleteHome();
   } catch (error) {
@@ -19428,7 +19521,7 @@ async function submitHelpRequest(event) {
       if (formElement._helpSubmission === submission) delete formElement._helpSubmission;
     }
     button.disabled = false;
-    button.textContent = "Send video to Coach JK";
+    button.textContent = ("Send video to " + coachName() + "");
   }
 }
 

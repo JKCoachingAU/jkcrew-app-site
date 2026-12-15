@@ -93,6 +93,11 @@ Deno.serve(async (req: Request) => {
       }
       if (["athlete", "parent"].includes(role)) registeredCoachId = caller.user.id;
     }
+    // Riders and parents always join a team: by their coach creating the account,
+    // or with a one-use invite code. An account with neither would belong to nobody.
+    if (["athlete", "parent"].includes(role) && !registeredCoachId && !inviteCode) {
+      return respond(origin, { error: "Ask your coach for your team invite link or code. Every rider and parent account joins a team." }, 400);
+    }
     const { data, error } = await admin.auth.admin.createUser({
       email,
       password,

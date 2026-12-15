@@ -137,7 +137,7 @@ const ok = (actual, message) => { assert(actual, message); checks++; };
       };
       for (const name of ['bindDailyVenueAccordions', 'bindSessionAssignmentAccordions', 'cacheClear', 'dismissCoachMessage', 'playRunPreview', 'renderParentWeek', 'renderParentCoaching', 'renderContests', 'renderParentCalendar', 'renderUciTracker', 'renderUciSchedule', 'renderParentMore', 'renderParentTricktionary', 'renderProfile']) window[name] = () => {};
     });
-    await page.addScriptTag({ content: functions.map(extract).join('\n') });
+    await page.addScriptTag({ content: 'window.coachName = () => "Coach JK";\n' + functions.map(extract).join('\n') });
     const board = page.locator('[data-parent-leaderboards]');
     const choose = key => board.locator('[data-board-view="' + key + '"]').click();
     const uciReady = async () => { await board.locator('[data-uci-search]').waitFor(); await page.waitForFunction(() => !document.querySelector('[data-uci-members-status]')?.textContent.includes('Finding')); };

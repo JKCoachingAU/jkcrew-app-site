@@ -83,8 +83,9 @@ function fixture(name, mode = {}) {
     eq(f.calls.find(call => call[0] === 'admin-rpc').slice(1), ['initialize_registered_team_member', { p_user_id: created, p_role: role, p_invite_code: invite }], 'Family invite admission is server-validated');
   }
   {
-    const f = fixture('create-jkcrew-account'); await f.invoke({ ...base, role: 'athlete', registeredCoachId: target });
-    eq(f.calls.find(call => call[0] === 'create')[1].app_metadata, { role: 'athlete' }, 'Uninvited public accounts cannot choose another team owner');
+    const f = fixture('create-jkcrew-account'); const response = await f.invoke({ ...base, role: 'athlete', registeredCoachId: target });
+    eq(response.status, 400, 'Uninvited public rider accounts are refused: every rider joins a team');
+    eq(f.calls.some(call => call[0] === 'create'), false, 'Uninvited public accounts cannot choose another team owner or create an orphan account');
   }
   {
     const f = fixture('create-jkcrew-account', { initError: true }); const response = await f.invoke({ ...base, teamRole: 'coach', inviteCode: invite });
