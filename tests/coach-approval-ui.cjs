@@ -57,6 +57,7 @@ if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
       window.notify = (message, kind) => qa.notices.push({ message, kind });
       window.countryOptions = [['AU', 'Australia'], ['DE', 'Germany']];
       window.countryOptionsHtml = () => '<option value="AU">Australia</option><option value="DE">Germany</option>';
+      window.teamTimeZoneOptionsHtml = () => '<option value="AU">Brisbane · Australia</option><option value="DE">Berlin · Germany</option>';
       window.PROFILE_SELECT = 'id,role,is_platform_owner'; window.RILEY_TEST_ACCOUNT_ID = 'unrelated-fixture';
       window.coachNav = [['command', 'Command'], ['teams', 'Teams'], ['profile', 'Profile']];
       window.coachNavGroups = coachNav.map(([id, label]) => ({ id, label, icon: '+', links: [[id, label]] }));

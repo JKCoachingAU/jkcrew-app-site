@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.218";
+const RELEASE_VERSION = "2.14.219";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -632,6 +632,12 @@ const DEFAULT_TEAM_TIMEZONE = "Australia/Brisbane";
 // Days and weeks follow the signed-in person's team clock (Brisbane unless the team chose another).
 const teamTimeZone = () => state.teamSettings?.timezone || DEFAULT_TEAM_TIMEZONE;
 const coachName = () => String(state.teamSettings?.coach_name || "Coach JK").replace(/[<>&"'`]/g, "").trim() || "your coach";
+// The crew badge beside UCI riders: the JKC logo for Coach JK's crew, the team name for others.
+const teamMarkHtml = (noun) => {
+  const label = teamLabel();
+  const logo = label === "JKC" ? '<img src="icons/jkc-logo.png?v=2.11.77" width="22" height="22" alt="">' : "";
+  return `<span class="uci-jkc-mark" title="${label} ${noun}" aria-label="${label} ${noun}">${logo}${label}</span>`;
+};
 // Short team label for rankings: "JKC" for Coach JK's own crew, otherwise the team's name.
 const teamLabel = () => String(state.teamSettings?.ranking_label || "JKC").replace(/[<>&"'`]/g, "").trim() || "Team";
 const zoneOffsetMinutes = (timeZone, date) => {
@@ -2185,11 +2191,11 @@ function renderAuth(mode = "login", message = "") {
               <select id="role" name="role"><option value="athlete">Rider</option><option value="parent">Parent viewer</option><option value="coach">Coach</option></select>
             </div>
             <div class="coach-signup-fields hidden" id="coach-signup-fields" hidden>
-              <div class="field" id="coach-country-field"><label for="coach-country">Coach country</label><select id="coach-country" name="countryCode"><option value="">Choose country</option>${mode === "signup" ? countryOptionsHtml() : ""}</select></div>
+              <div class="field" id="coach-country-field"><label for="coach-country">Team time zone</label><select id="coach-country" name="countryCode"><option value="">Choose time zone</option>${mode === "signup" ? teamTimeZoneOptionsHtml() : ""}</select><small class="field-hint">Your team’s days, weekly lists and weekly reset run on this clock.</small></div>
               <div class="field"><label for="coach-team-role">Team role</label><select id="coach-team-role" name="teamRole"><option value="head_coach">Head coach — create a team</option><option value="coach">Coach — join with an invite</option><option value="assistant_coach">Assistant coach — join with an invite</option></select></div>
-              <div class="field" id="coach-team-name-field"><label for="coach-team-name">Team name</label><input id="coach-team-name" name="teamName" maxlength="80" placeholder="Your coaching team"></div>
+              <div class="field" id="coach-team-name-field"><label for="coach-team-name">Team name</label><input id="coach-team-name" name="teamName" maxlength="80" placeholder="Team GB Cycling"></div>
               <div class="field hidden" id="coach-invite-field" hidden><label for="coach-invite-code">Team invite code</label><input id="coach-invite-code" name="inviteCode" maxlength="100" autocomplete="off" autocapitalize="characters" placeholder="Code from your head coach"></div>
-              <p class="form-note">All coach accounts need platform-owner approval before app access. Your country does not join you to a team.</p>
+              <p class="form-note">All coach accounts need platform-owner approval before app access.</p>
             </div>
             <div class="field ${mode === "signup" ? "" : "hidden"}" id="member-team-code-field"><label for="member-team-code">Team invite code</label><input id="member-team-code" name="registrationInviteCode" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code from your coach"><small class="field-hint">Open the invite link your coach sent, or paste all 32 characters of their code.</small></div>
             <div class="field">
@@ -2222,6 +2228,10 @@ function renderAuth(mode = "login", message = "") {
       const field = document.querySelector(fieldId), input = document.querySelector(inputId);
       field.hidden = !visible; field.classList.toggle("hidden", !visible); input.disabled = !visible; input.required = visible;
     }
+    const zoneLabel = document.querySelector('label[for="coach-country"]');
+    if (zoneLabel) zoneLabel.textContent = headCoach || !coach ? "Team time zone" : "Your time zone";
+    const zoneHint = document.querySelector("#coach-country-field .field-hint");
+    if (zoneHint) zoneHint.textContent = headCoach || !coach ? "Your team’s days, weekly lists and weekly reset run on this clock." : "Your team’s clock is set by your head coach.";
     const memberField = document.querySelector("#member-team-code-field");
     const memberCode = document.querySelector("#member-team-code");
     memberField.hidden = mode !== "signup" || coach;
@@ -2530,7 +2540,7 @@ async function handleAuth(event, mode) {
       showAuthFormMessage(authForm, "Please add a display name.");
       return;
     }
-    if (role === "coach" && (!countryCode || !countryName)) return showAuthFormMessage(authForm, "Choose your coach country.");
+    if (role === "coach" && (!countryCode || !countryName)) return showAuthFormMessage(authForm, "Choose your team’s time zone.");
     if (role === "coach" && !["head_coach", "coach", "assistant_coach"].includes(teamRole)) return showAuthFormMessage(authForm, "Choose your team role.");
     if (role === "coach" && teamRole === "head_coach" && !teamName) return showAuthFormMessage(authForm, "Add your team name.");
     if (role === "coach" && teamRole !== "head_coach" && !inviteCode) return showAuthFormMessage(authForm, "Add the invite code from your head coach.");
@@ -4661,6 +4671,32 @@ async function getAthleteCountryCode(athleteId, { signal = null } = {}) {
 }
 function assignmentLocalDate(assignment = {}) {
   return dateForCountryCode(assignment.athlete_country_code || assignment.country_code || state.profile?.country_code || "AU");
+}
+
+// Time zones a team can run on. Each maps to one country so that riders' scoring
+// weeks on the server (which follow the rider's country) use the same clock.
+const TEAM_TIME_ZONE_CITIES = {
+  AU: "Brisbane", NZ: "Auckland", US: "Los Angeles", CA: "Toronto", GB: "London", FR: "Paris", DE: "Berlin",
+  NL: "Amsterdam", BE: "Brussels", ES: "Madrid", IT: "Rome", RU: "Moscow", JP: "Tokyo",
+  BR: "São Paulo", CO: "Bogotá", AR: "Buenos Aires", CL: "Santiago", ZA: "Johannesburg", SG: "Singapore",
+  MY: "Kuala Lumpur", TH: "Bangkok", ID: "Jakarta", PH: "Manila",
+};
+
+function teamTimeZoneOptionsHtml(selectedCode = "") {
+  const zones = countryTimezones;
+  const now = new Date();
+  return Object.entries(TEAM_TIME_ZONE_CITIES)
+    .map(([code, city]) => {
+      const zone = zones[code];
+      const country = countryOptions.find(([optionCode]) => optionCode === code)?.[1] || code;
+      let offset = 0;
+      try { offset = zoneOffsetMinutes(zone, now); } catch {}
+      const hours = offset / 60;
+      const gmt = `GMT${hours >= 0 ? "+" : "−"}${Math.abs(hours) % 1 ? Math.abs(hours).toFixed(1) : Math.abs(hours)}`;
+      return { code, offset, label: `${city} · ${country} (${gmt})` };
+    })
+    .sort((a, b) => a.offset - b.offset || a.label.localeCompare(b.label))
+    .map(({ code, label }) => `<option value="${code}" ${selectedCode === code ? "selected" : ""}>${escapeHtml(label)}</option>`).join("");
 }
 
 function countryOptionsHtml(selectedCode = "") {
@@ -10114,7 +10150,7 @@ function updateBoardUciRows(panel, category, members = new Map()) {
     const isJkc = members.get(row.uciId)?.match.row === row;
     return `<div class="uci-ranking-row${isJkc ? " is-jkc" : ""}" role="row">
       <div class="uci-rank" role="cell">${escapeHtml(row.rank)}</div>
-      <div class="uci-rider" role="cell"><div class="uci-rider-name"><strong>${escapeHtml(row.name)}</strong>${isJkc ? '<span class="uci-jkc-mark" title="JKC rider" aria-label="JKC rider"><img src="icons/jkc-logo.png?v=2.11.77" width="22" height="22" alt="">JKC</span>' : ""}</div><small>${escapeHtml(row.nation)}${movementLabel ? ` <span class="uci-movement ${movement > 0 ? "up" : "down"}" aria-label="${escapeHtml(movementLabel)}">${movement > 0 ? "↑" : "↓"} ${Math.abs(movement)}</span>` : ""}</small></div>
+      <div class="uci-rider" role="cell"><div class="uci-rider-name"><strong>${escapeHtml(row.name)}</strong>${isJkc ? teamMarkHtml("rider") : ""}</div><small>${escapeHtml(row.nation)}${movementLabel ? ` <span class="uci-movement ${movement > 0 ? "up" : "down"}" aria-label="${escapeHtml(movementLabel)}">${movement > 0 ? "↑" : "↓"} ${Math.abs(movement)}</span>` : ""}</small></div>
       <div class="uci-points" role="cell">${number.format(Number(row.points))}</div>
     </div>`;
   }).join("");
@@ -13953,7 +13989,7 @@ async function renderCoachCommand() {
     <details class="command-message-accordion coach-tone-purple" data-command-messages><summary><span><strong>Message the Crew</strong><small>Send a rider, group or parent update</small></span><span class="command-message-count" data-command-message-count>Open to load</span><span class="command-hub-chevron" aria-hidden="true">+</span></summary><div class="command-message-body" data-command-message-body>${pendingHtml("Messages")}</div></details>
     <section class="panel command-leaderboard-panel coach-tone-gold"><div class="panel-head"><div><div class="panel-title">Leaderboard preview</div><div class="panel-meta">Top 5 riders this week</div></div></div><div data-command-leaderboard role="status">Loading weekly rankings…</div></section>
     <section id="upcoming-events-section" class="panel shared-events-panel athlete-event-palette command-upcoming-events-panel coach-tone-gold"><div class="shared-events-head"><div><div class="eyebrow">Events & private planning</div><h2>Upcoming events</h2><p>Open Events & Runs to manage your crew’s events.</p></div><span class="command-event-count" data-command-event-count>Loading…</span></div><div data-command-events>${pendingHtml("Events")}</div></section>
-    <section class="panel command-uci-panel coach-tone-blue" data-command-uci aria-labelledby="command-uci-title"><div class="panel-head"><div><div class="eyebrow">BMX Freestyle Park · Your crew</div><h2 id="command-uci-title">UCI rider leaderboard</h2></div><span class="uci-jkc-mark" aria-label="JKC riders"><img src="icons/jkc-logo.png?v=2.11.77" width="22" height="22" alt="">JKC</span></div><div data-command-uci-content></div><div class="command-la28-summary"><div data-la28-countdown></div><button class="secondary-btn compact-btn" type="button" data-view="uciTracker">Open Road to LA28 <span aria-hidden="true">→</span></button></div></section>
+    <section class="panel command-uci-panel coach-tone-blue" data-command-uci aria-labelledby="command-uci-title"><div class="panel-head"><div><div class="eyebrow">BMX Freestyle Park · Your crew</div><h2 id="command-uci-title">UCI rider leaderboard</h2></div>${teamMarkHtml("riders")}</div><div data-command-uci-content></div><div class="command-la28-summary"><div data-la28-countdown></div><button class="secondary-btn compact-btn" type="button" data-view="uciTracker">Open Road to LA28 <span aria-hidden="true">→</span></button></div></section>
     <div data-command-crowns><details id="command-park-kings" class="command-park-kings-accordion"><summary><span><strong>Park Kings &amp; Queens</strong><small>Open to check your crew’s park records</small></span><span class="command-message-count">Open to load</span><span class="command-hub-chevron" aria-hidden="true">+</span></summary><div class="command-park-kings-body" data-command-crown-content>${pendingHtml("Park crowns")}</div></details></div>
     <section class="command-management-stack" data-command-management>${pendingHtml("Team management")}</section>`;
   bindControls(view);

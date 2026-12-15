@@ -30,6 +30,7 @@ const extract=name=>{const start=app.search(new RegExp('^(?:async )?function '+n
  ${[...extract('renderCoachCommand').matchAll(/addEventListener\("[^"]+", (\w+)\)/g)].map(m=>m[1]).filter((n,i,a)=>a.indexOf(n)===i).map(n=>'const '+n+'=()=>{};').join('\n')}
  ${['la28CountdownParts','la28CountdownHtml','mountLa28Countdown'].map(extract).join('\n')}
  ${extract('loadCommandUciLeaderboard')}
+ const teamMarkHtml=()=>'<span class="uci-jkc-mark">JKC</span>';
  ${extract('renderCoachCommand')}
  window.start=async()=>{await renderCoachCommand();window.ready=true;};start();
  `});
