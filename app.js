@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.216";
+const RELEASE_VERSION = "2.14.217";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -632,6 +632,8 @@ const DEFAULT_TEAM_TIMEZONE = "Australia/Brisbane";
 // Days and weeks follow the signed-in person's team clock (Brisbane unless the team chose another).
 const teamTimeZone = () => state.teamSettings?.timezone || DEFAULT_TEAM_TIMEZONE;
 const coachName = () => String(state.teamSettings?.coach_name || "Coach JK").replace(/[<>&"'`]/g, "").trim() || "your coach";
+// Short team label for rankings: "JKC" for Coach JK's own crew, otherwise the team's name.
+const teamLabel = () => String(state.teamSettings?.ranking_label || "JKC").replace(/[<>&"'`]/g, "").trim() || "Team";
 const zoneOffsetMinutes = (timeZone, date) => {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
     .formatToParts(date).reduce((all, part) => ({ ...all, [part.type]: part.value }), {});
@@ -1816,6 +1818,7 @@ async function loadTeamSettings(userId) {
     state.teamSettings = {
       timezone: validTimeZone(settings.timezone) ? settings.timezone : "Australia/Brisbane",
       coach_name: String(settings.coach_name || "").slice(0, 60),
+      ranking_label: String(settings.ranking_label || "").slice(0, 40),
       country_code: String(settings.country_code || ""),
     };
   };
@@ -1827,7 +1830,7 @@ async function loadTeamSettings(userId) {
     if (state.user?.id !== userId) return;
     const changedZone = cached && cached.timezone !== data.timezone;
     apply(data);
-    try { localStorage.setItem(`jkcrew-team-settings:${userId}`, JSON.stringify({ timezone: data.timezone, coach_name: data.coach_name, country_code: data.country_code })); } catch {}
+    try { localStorage.setItem(`jkcrew-team-settings:${userId}`, JSON.stringify({ timezone: data.timezone, coach_name: data.coach_name, country_code: data.country_code, ranking_label: data.ranking_label })); } catch {}
     if (changedZone && state.sessionReadyUserId === userId) void navigate(state.view);
   })().catch((error) => console.warn("Team settings unavailable; using Brisbane time", error));
   // First launch waits for the team clock so the first week shown is the right one.
@@ -8534,7 +8537,7 @@ async function renderAthleteHome() {
     const record = summary.battles ? riderBattleRecord(summary.battles.filter((battle) => battle.status === "completed")) : null;
     return `<article class="stat-card score-ranking-card with-battle-record">
       <div class="score-ranking-stat"><div class="stat-label">Weekly score</div><div class="stat-value" ${leaderboard ? pointsReceiptAttributes(viewerId) : ""}>${leaderboard ? `${escapeHtml(Number(row?.weekly_points || 0))}<small>pts</small>` : "—"}</div><div class="stat-foot">${leaderboard ? "This week" : summary.rankingsError ? "Score unavailable" : "Loading score…"}</div></div>
-      <div class="score-ranking-stat"><div class="stat-label">JKC ranking</div><div class="stat-value">${leaderboard ? rank ? `#${escapeHtml(rank)}` : "—" : "—"}</div><div class="stat-foot">${leaderboard ? `${escapeHtml(leaderboard.length)} riders on board` : summary.rankingsError ? `Rankings unavailable · ${retryButton("rankings")}` : "Loading rankings…"}</div></div>
+      <div class="score-ranking-stat"><div class="stat-label">${teamLabel()} ranking</div><div class="stat-value">${leaderboard ? rank ? `#${escapeHtml(rank)}` : "—" : "—"}</div><div class="stat-foot">${leaderboard ? `${escapeHtml(leaderboard.length)} riders on board` : summary.rankingsError ? `Rankings unavailable · ${retryButton("rankings")}` : "Loading rankings…"}</div></div>
       <div class="score-ranking-stat battle-ranking-stat"><div class="stat-label">Battle record</div><div class="stat-value">${record ? `${escapeHtml(record.wins)}<small>W</small> — ${escapeHtml(record.losses)}<small>L</small>` : "—"}</div><div class="stat-foot">${record ? `${escapeHtml(record.winPercent)}% win rate` : summary.battlesError ? `Battles unavailable · ${retryButton("battles")}` : "Loading battles…"}</div></div>
     </article>`;
   };
@@ -9957,7 +9960,7 @@ async function endSession() {
 }
 
 function boardLeaderboardViews() {
-  return [["weekly", "JKC Weekly"], ["allTime", "JKC All-Time"], ["uciMen", "UCI Men"], ["uciWomen", "UCI Women"]];
+  return [["weekly", `${teamLabel()} Weekly`], ["allTime", `${teamLabel()} All-Time`], ["uciMen", "UCI Men"], ["uciWomen", "UCI Women"]];
 }
 
 function boardRankingsShellHtml({ parentHome = false } = {}) {
