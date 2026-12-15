@@ -13330,3 +13330,32 @@ html[data-theme="light"] .coach-shell #view[data-view="videoReviews"] .coach-rev
 .new-riders-panel { border-left: 3px solid var(--aqua); }
 .new-riders-names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .new-riders-names span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.78rem; }
+
+/* Landing: brand, fine print, slogan, key features */
+.auth-fine-print { margin: 12px 0 0; color: #9aa39f; font: 600 0.68rem var(--mono); letter-spacing: 0.18em; text-transform: uppercase; }
+.auth-features { position: relative; z-index: 1; width: min(100%, 640px); display: grid; gap: 12px; text-align: left; }
+.auth-feature-la28 { padding: 16px 18px; border: 1px solid rgba(32,227,195,0.45); border-radius: 14px; background: var(--aqua-soft); }
+.auth-feature-kicker { display: inline-block; margin-bottom: 6px; color: var(--aqua); font: 700 0.66rem var(--mono); letter-spacing: 0.14em; text-transform: uppercase; }
+.auth-feature-la28 strong { display: block; font: 900 1.25rem var(--display); text-transform: uppercase; letter-spacing: 0.01em; }
+.auth-feature-la28 p { margin: 6px 0 0; color: #c3cbc7; font-size: 0.92rem; line-height: 1.5; }
+.auth-feature-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.auth-feature-list li { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.auth-feature-list strong { display: block; font-size: 0.86rem; }
+.auth-feature-list span { display: block; margin-top: 2px; color: #9aa39f; font-size: 0.76rem; line-height: 1.4; }
+html[data-theme="light"] .auth-fine-print, html[data-theme="light"] .auth-feature-list span { color: #5d6662; }
+html[data-theme="light"] .auth-feature-la28 p { color: #3d4642; }
+.auth-features-mobile { display: none; }
+@media (max-width: 780px) {
+  .auth-fine-print { margin-top: 8px; font-size: 0.6rem; letter-spacing: 0.14em; }
+  .auth-hero .auth-features { display: none; }
+  .auth-features-mobile { display: block; padding: 4px 20px max(32px, env(safe-area-inset-bottom)); }
+  .auth-features-mobile .auth-features { margin-inline: auto; }
+}
+@media (max-width: 380px) {
+  .auth-feature-list { grid-template-columns: 1fr; }
+}
+.auth-hero .hero-copy h1 { font-size: clamp(3.2rem, 6.4vw, 6.4rem); }
+@media (max-width: 780px) {
+  .auth-hero .hero-copy { display: block; margin-top: 12px; }
+  .auth-hero .hero-copy h1 { font-size: clamp(1.7rem, 8.4vw, 2.4rem); line-height: 0.95; letter-spacing: -0.01em; margin: 0; }
+}

@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.217";
+const RELEASE_VERSION = "2.14.218";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -2113,17 +2113,34 @@ function startCoachApprovalWatch() {
   }, 30000);
 }
 
+function authFeaturesMarkup() {
+  return `<div class="auth-features">
+          <article class="auth-feature-la28">
+            <span class="auth-feature-kicker">Road to LA28</span>
+            <strong>Your Olympic pathway, tracked.</strong>
+            <p>Live UCI world ranking and points, the qualification event calendar, and a countdown to the LA28 Games.</p>
+          </article>
+          <ul class="auth-feature-list">
+            <li><strong>Weekly trick plans</strong><span>Lists and lines set by your coach</span></li>
+            <li><strong>Session tracking</strong><span>Every landed trick and attempt logged</span></li>
+            <li><strong>Private video reviews</strong><span>Clip in, voice and drawn feedback back</span></li>
+            <li><strong>Contest run builder</strong><span>Map your run on a photo of the park</span></li>
+            <li><strong>Battles and challenges</strong><span>Points, rankings and weekly targets</span></li>
+            <li><strong>Recovery mode</strong><span>Injury check-ins with your coach</span></li>
+          </ul>
+        </div>`;
+}
+
 function authHeroMarkup() {
   return `<section class="auth-hero">
         <div class="auth-logo-stack">
-          <div class="auth-logo-lockup wordmark-lockup"><img src="icons/jkcoaching-wordmark.png?v=2.11.77" alt="JKCoaching logo"></div>
+          <div class="auth-logo-lockup wordmark-lockup"><img src="icons/jkcoaching-wordmark.png?v=2.11.77" alt="JKCoaching"></div>
+          <p class="auth-fine-print">Elite freestyle BMX coaching software</p>
         </div>
         <div class="hero-copy">
-          <div class="eyebrow">JKCREW coaching academy</div>
           <h1>Crafting <em>talent,</em><br> shaping futures.</h1>
-          <p>Weekly trick plans, attempt tracking, private progress history, and coach feedback built for serious BMX progression.</p>
         </div>
-        <div class="feature-strip"><span>Weekly plans</span><span>Private progress</span><span>Coach feedback</span><span>Future focused</span></div>
+        ${authFeaturesMarkup()}
       </section>`;
 }
 
@@ -2190,6 +2207,8 @@ function renderAuth(mode = "login", message = "") {
         </div>
       </section>
     </div>`;
+  // On phones the sign-in form comes first; the key features follow below it.
+  document.querySelector(".auth-page")?.insertAdjacentHTML("beforeend", `<section class="auth-features-mobile" aria-label="What JKCoaching does">${authFeaturesMarkup()}</section>`);
   document.querySelectorAll("[data-auth-mode]").forEach((button) => button.addEventListener("click", () => renderAuth(button.dataset.authMode)));
   document.querySelector("#auth-form").addEventListener("submit", (event) => handleAuth(event, mode));
   const updateCoachSignupFields = () => {

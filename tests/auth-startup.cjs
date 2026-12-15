@@ -26,7 +26,7 @@ const riderFeaturesDisabled=()=>false,riderFeatureAccessUnknown=()=>false,riderR
 const refreshRiderFeatureAccess=async()=>true,refreshCoachAccountAccess=async()=>null,coachAccountBlocked=()=>false,startCoachApprovalWatch=()=>{},isCoachRole=role=>role==='coach',notify=message=>notices.push(message);
 const navigate=async view=>{state.view=view;paints.push({kind:'navigate',view,user:state.user?.id});};
 function renderShell(){paints.push({kind:'shell',user:state.user?.id,profile:state.profile?.id});app.innerHTML='<main id="view" data-user="'+escapeHtml(state.user?.id)+'" data-profile="'+escapeHtml(state.profile?.id)+'">Rider dashboard</main>';}
-const authHeroMarkup=()=>'',isPasswordRecoveryUrl=()=>recoveryUrl,cleanPasswordRecoveryUrl=()=>{recoveryUrl=false;},renderForgotPassword=()=>{app.innerHTML='<section id="forgot">Reset link required</section>';};
+const authHeroMarkup=()=>'',authFeaturesMarkup=()=>'',isPasswordRecoveryUrl=()=>recoveryUrl,cleanPasswordRecoveryUrl=()=>{recoveryUrl=false;},renderForgotPassword=()=>{app.innerHTML='<section id="forgot">Reset link required</section>';};
 function renderPasswordRecovery(){paints.push({kind:'recovery',user:state.user?.id});app.innerHTML='<section id="password-recovery">Choose a new password</section>';}
 const clearLocalAuthSession=()=>{};
 const cacheClear=()=>{state.cache={};};
