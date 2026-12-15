@@ -15,6 +15,7 @@ const names = [
   'riderFeaturesDisabled', 'riderFeatureAccessUnknown', 'riderRecoveryActive', 'showRiderAccessMessage',
   'refreshRiderFeatureAccess', 'closeRestrictedRiderFeatures', 'startRiderFeatureAccessWatch',
   'guardRiderFeatureInteraction', 'renderRestrictedRiderHome', 'riderAccessToggleHtml',
+  'riderLevelsForTeam', 'riderLevelSelectHtml', 'saveRiderLevel',
   'toggleRiderFeatureAccess', 'renderCrew', 'renderShell', 'navigate', 'resetPageExpansions',
   'riderHasUciPoints', 'primaryNavButtonHtml', 'updateRiderUciNavigation', 'loadRiderUciNavigation',
   'signOutCurrentDevice', 'athleteHomeSectionStatus', 'getAthleteHomeVerifiedLeaderboard', 'athleteUciCardHtml', 'loadAthleteUciHome', 'renderAthleteHome',
@@ -22,6 +23,8 @@ const names = [
   'shredZoneIcon', 'shredZoneTeaserHtml', 'closeJkcYard',
 ];
 const accessConstant = app.match(/^const RIDER_ACCESS_MESSAGE = .*;$/m)?.[0];
+const levelsConstant = app.match(/^const DEFAULT_RIDER_LEVELS = .*;$/m)?.[0];
+assert(levelsConstant, 'Default rider levels exist');
 assert(accessConstant, 'Actual restriction message exists');
 const captureListener = app.match(/^\["click", "submit", "pointerdown", "keydown", "input", "change"\].*guardRiderFeatureInteraction.*;$/m)?.[0];
 assert(captureListener, 'Actual capture handler is installed for pointer, keyboard, and forms');
@@ -134,7 +137,7 @@ if (screenshotDir) fs.mkdirSync(screenshotDir, { recursive: true });
       };
       for (const renderer of renderers) window[renderer] = async () => qaFeatureSurface();
       (0, eval)(code);
-    }, { code: [accessConstant, ...names.map(extract), captureListener].join('\n'), renderers });
+    }, { code: [accessConstant, levelsConstant, ...names.map(extract), captureListener].join('\n'), renderers });
 
     await page.evaluate(async () => { renderShell(); await navigate('home'); });
     assert(await page.locator('#rider-access-dashboard').isVisible(), 'Disabled athlete reaches the dashboard');
@@ -213,6 +216,9 @@ if (screenshotDir) fs.mkdirSync(screenshotDir, { recursive: true });
     assert.deepEqual(await toggles('rider').allTextContents(), ['Disable', 'Disable']);
     assert.deepEqual(await toggles('other').allTextContents(), ['Enable']);
     assert.equal(await page.locator('.student-chip button, button button').count(), 0, 'No nested interactive controls');
+    assert.equal(await page.locator('[data-rider-level="rider"]').count(), 2, 'Each rider gets a level picker beside their name');
+    assert.deepEqual(await page.locator('[data-rider-level="rider"]').first().locator('option').allTextContents(), ['Level', 'Elite', 'Advanced', 'Junior', 'Development']);
+    assert.equal(await page.locator('.student-chip select').count(), 0, 'Level picker is not nested in the rider button');
     assert.equal(await page.locator('.student-chip img').count(), 0, 'Names remain escaped');
     assert.equal(await page.evaluate(() => Boolean(window.injected)), false);
     await toggles('rider').first().focus(); await page.keyboard.press('Enter');

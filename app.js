@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.214";
+const RELEASE_VERSION = "2.14.215";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -390,6 +390,43 @@ async function renderRestrictedRiderHome() {
   const own = rows.find(row => row.athlete_id === state.user?.id);
   const summary = document.querySelector("#rider-access-week");
   if (summary && own) summary.textContent = `${Number(own.weekly_points || 0)} points this week`;
+}
+
+const DEFAULT_RIDER_LEVELS = ["Elite", "Advanced", "Junior", "Development"];
+
+function riderLevelsForTeam(teamLevels, teamId) {
+  const levels = teamLevels?.get(teamId);
+  return Array.isArray(levels) && levels.length ? levels : DEFAULT_RIDER_LEVELS;
+}
+
+function riderLevelSelectHtml(athlete, levels = DEFAULT_RIDER_LEVELS) {
+  const current = athlete.riderLevel || "";
+  const index = levels.indexOf(current);
+  const options = [...levels, ...(current && index < 0 ? [current] : [])]
+    .map((level) => `<option value="${escapeHtml(level)}"${level === current ? " selected" : ""}>${escapeHtml(level)}</option>`).join("");
+  return `<select class="rider-level-select" data-rider-level="${escapeHtml(athlete.id)}" data-level-tone="${current ? (index < 0 ? "x" : index % 6) : ""}" aria-label="Level for ${escapeHtml(athlete.display_name)}" title="Rider level"><option value=""${current ? "" : " selected"}>Level</option>${options}</select>`;
+}
+
+async function saveRiderLevel(event) {
+  const select = event.currentTarget;
+  const athleteId = select.dataset.riderLevel;
+  const level = select.value || null;
+  const previous = select.dataset.previous ?? "";
+  select.disabled = true;
+  const { error } = await client.from("coach_athletes").update({ rider_level: level }).eq("coach_id", state.user.id).eq("athlete_id", athleteId);
+  select.disabled = false;
+  if (error) {
+    select.value = previous;
+    return notify(messageFrom(error, "Level could not be saved."), "error");
+  }
+  document.querySelectorAll(`[data-rider-level="${CSS.escape(athleteId)}"]`).forEach((other) => {
+    if (other.value !== select.value) other.value = select.value;
+    const levels = [...other.options].map((option) => option.value).filter(Boolean);
+    const index = levels.indexOf(other.value);
+    other.dataset.levelTone = other.value ? (index < 0 ? "x" : String(index % 6)) : "";
+    other.dataset.previous = other.value;
+  });
+  cacheClear("roster");
 }
 
 function riderAccessToggleHtml(athlete, access = {}) {
@@ -16420,7 +16457,7 @@ async function getCoachRoster({ summary = false, maxAgeMs = 10000 } = {}) {
   if (pending) return pending;
   const request = (async () => {
   const [{ data: links, error }] = await readCoachDashboardQueries([
-    () => client.from("coach_athletes").select("athlete_id, group_name").eq("coach_id", cacheScope.userId),
+    () => client.from("coach_athletes").select("athlete_id, group_name, rider_level, team_id").eq("coach_id", cacheScope.userId),
   ]);
   if (error) throw error;
   if (state.user?.id !== cacheScope.userId || (state.sessionSetupVersion || 0) !== cacheScope.generation) throw new Error("Your account access changed. Reopen your riders.");
@@ -16440,6 +16477,7 @@ async function getCoachRoster({ summary = false, maxAgeMs = 10000 } = {}) {
   if (sessionError) throw sessionError;
   if (groupError) throw groupError;
   const groupByAthlete = new Map(links.map((link) => [link.athlete_id, link.group_name || "monday"]));
+  const linkByAthlete = new Map(links.map((link) => [link.athlete_id, link]));
   const groupsByAthlete = (groupLinks || []).reduce((map, link) => {
     const groups = map.get(link.athlete_id) || [];
     if (!groups.includes(link.group_name)) groups.push(link.group_name);
@@ -16449,7 +16487,8 @@ async function getCoachRoster({ summary = false, maxAgeMs = 10000 } = {}) {
   const roster = athletes.map((athlete) => {
     const athleteSessions = sessions.filter((session) => session.athlete_id === athlete.id);
     const groupNames = groupsByAthlete.get(athlete.id) || [groupByAthlete.get(athlete.id) || "monday"];
-    return { ...athlete, groupName: groupNames[0] || "monday", groupNames, weeklyPoints: athleteSessions.reduce((sum, session) => sum + session.total_points, 0), sessionCount: athleteSessions.length };
+    const link = linkByAthlete.get(athlete.id) || {};
+    return { ...athlete, riderLevel: link.rider_level || "", teamId: link.team_id || null, groupName: groupNames[0] || "monday", groupNames, weeklyPoints: athleteSessions.reduce((sum, session) => sum + session.total_points, 0), sessionCount: athleteSessions.length };
   });
   cacheSet(cacheKey, roster, cacheScope);
   state.coachRosterIds = new Set(roster.map((athlete) => athlete.id));
@@ -16904,12 +16943,14 @@ async function savePlannedWeeklyAssignments(event) {
 }
 
 async function renderCrew() {
-  const [roster, { data: allAthletes, error }, accessResult] = await Promise.all([
+  const [roster, { data: allAthletes, error }, accessResult, teamsResult] = await Promise.all([
     getCoachRoster(),
     client.from("profiles").select("id, display_name, level, avatar").eq("role", "athlete").order("display_name"),
     client.rpc("get_rider_feature_access"),
+    client.from("coach_teams").select("id,rider_levels").eq("coach_id", state.user.id),
   ]);
   if (error) throw error;
+  const teamLevels = new Map((teamsResult.data || []).map((team) => [team.id, team.rider_levels]));
   if (accessResult.error) throw accessResult.error;
   const accessById = new Map((accessResult.data || []).map(row => [row.athlete_id, row]));
   const [commandData, liveActivity] = roster.length ? await Promise.all([
@@ -16926,10 +16967,13 @@ async function renderCrew() {
       const access = accessById.get(athlete.id) || {};
       return `
       <div class="student-chip-wrap ${access.features_disabled ? "features-disabled" : ""}">
+        <div class="student-chip-main">
         <button class="student-chip" type="button" draggable="true" data-athlete-id="${athlete.id}" data-open-student="${athlete.id}">
           ${avatarHtml(athlete, "student-chip-avatar")}
           <span><strong>${escapeHtml(athlete.display_name)}</strong>${access.features_disabled ? '<small class="rider-access-label">Dashboard only</small>' : ""}</span>
         </button>
+        ${riderLevelSelectHtml(athlete, riderLevelsForTeam(teamLevels, athlete.teamId))}
+        </div>
         ${riderAccessToggleHtml(athlete, access)}
         <button class="rider-access-toggle recovery-access-toggle ${access.recovery_mode ? "is-recovery" : ""}" type="button" data-open-recovery="${escapeHtml(athlete.id)}" aria-label="Manage recovery for ${escapeHtml(athlete.display_name)}">${access.recovery_mode ? "Recovery on" : "Recovery"}</button>
         ${(athlete.groupNames || [athlete.groupName]).length > 1 ? `<button class="remove-group-btn" type="button" data-remove-athlete-group="${athlete.id}" data-remove-group="${groupId}" aria-label="Remove ${escapeHtml(athlete.display_name)} from ${escapeHtml(label)}">×</button>` : ""}
@@ -16983,6 +17027,10 @@ async function renderCrew() {
   });
   document.querySelectorAll("[data-remove-athlete-group]").forEach((button) => button.addEventListener("click", () => removeAthleteFromGroup(button.dataset.removeAthleteGroup, button.dataset.removeGroup)));
   document.querySelectorAll("[data-rider-access-toggle]").forEach(button => button.addEventListener("click", toggleRiderFeatureAccess));
+  document.querySelectorAll("[data-rider-level]").forEach((select) => {
+    select.dataset.previous = select.value;
+    select.addEventListener("change", saveRiderLevel);
+  });
   document.querySelectorAll("[data-open-recovery]").forEach(button => button.addEventListener("click", () => {
     state.selectedAthleteId = button.dataset.openRecovery;
     navigate("recovery");
@@ -17415,7 +17463,7 @@ async function renderCoachTeamSettings() {
     return;
   }
   const [{ data: teams, error: teamsError }, { data: links, error: linksError }] = await Promise.all([
-    client.from("coach_teams").select("id,coach_id,name,country_code,country_name,status,created_at,updated_at").eq("coach_id", state.user.id).order("status").order("created_at"),
+    client.from("coach_teams").select("id,coach_id,name,country_code,country_name,status,rider_levels,created_at,updated_at").eq("coach_id", state.user.id).order("status").order("created_at"),
     client.from("coach_athletes").select("athlete_id,team_id").eq("coach_id", state.user.id),
   ]);
   if (teamsError) throw teamsError;
@@ -17433,7 +17481,8 @@ async function renderCoachTeamSettings() {
     return `<article class="team-card ${team.status === "archived" ? "team-card-archived" : ""}">
       <div class="team-card-head"><div><div class="eyebrow">${team.status === "active" ? "Active team" : "Archived team"}</div><h3>${escapeHtml(team.name)}</h3><p>${escapeHtml(teamCountryLabel(team))}</p></div><span class="team-student-count">${teamRiders.length} student${teamRiders.length === 1 ? "" : "s"}</span></div>
       <div class="team-card-riders">${teamRiders.length ? teamRiders.map(rider => `<span class="team-rider-chip">${avatarHtml(rider, "team-rider-avatar")} ${escapeHtml(rider.display_name)}</span>`).join("") : `<span class="muted">No students assigned yet.</span>`}</div>
-      <div class="team-card-actions">${team.status === "active" ? `<button class="secondary-btn compact-btn" type="button" data-rename-team="${team.id}">Rename</button><button class="secondary-btn compact-btn" type="button" data-archive-team="${team.id}">Archive</button>` : `<span class="status-pill">Archived</span>`}</div>
+      <div class="team-levels-line"><span class="muted">Levels:</span> ${riderLevelsForTeam(new Map([[team.id, team.rider_levels]]), team.id).map((level) => escapeHtml(level)).join(" · ")}</div>
+      <div class="team-card-actions">${team.status === "active" ? `<button class="secondary-btn compact-btn" type="button" data-rename-team="${team.id}">Rename</button><button class="secondary-btn compact-btn" type="button" data-team-levels="${team.id}">Levels</button><button class="secondary-btn compact-btn" type="button" data-archive-team="${team.id}">Archive</button>` : `<span class="status-pill">Archived</span>`}</div>
     </article>`;
   }).join("");
   const assignmentRows = (links || []).map(link => {
@@ -17460,6 +17509,7 @@ async function renderCoachTeamSettings() {
     ${ownerPanel}`;
   document.querySelector("#create-team-form")?.addEventListener("submit", saveCoachTeam);
   document.querySelectorAll("[data-rename-team]").forEach(button => button.addEventListener("click", () => renameCoachTeam(button.dataset.renameTeam)));
+  document.querySelectorAll("[data-team-levels]").forEach(button => button.addEventListener("click", () => editCoachTeamLevels(button.dataset.teamLevels, (teams || []).find(team => team.id === button.dataset.teamLevels)?.rider_levels)));
   document.querySelectorAll("[data-archive-team]").forEach(button => button.addEventListener("click", () => archiveCoachTeam(button.dataset.archiveTeam)));
   document.querySelectorAll("[data-athlete-team]").forEach(select => select.addEventListener("change", () => moveAthleteToTeam(select.dataset.athleteTeam, select.value)));
 }
@@ -17488,6 +17538,18 @@ async function renameCoachTeam(teamId) {
   const { error } = await client.from("coach_teams").update({ name: name.trim(), updated_at: new Date().toISOString() }).eq("id", teamId).eq("coach_id", state.user.id);
   if (error) return notify(messageFrom(error), "error");
   notify("Team renamed.");
+  await renderTeams();
+}
+
+async function editCoachTeamLevels(teamId, currentLevels) {
+  const current = (Array.isArray(currentLevels) && currentLevels.length ? currentLevels : DEFAULT_RIDER_LEVELS).join(", ");
+  const answer = window.prompt("Rider levels for this team, best first, separated by commas (up to 8)", current);
+  if (answer === null) return;
+  const levels = [...new Set(answer.split(",").map((level) => level.trim().slice(0, 40)).filter(Boolean))];
+  if (!levels.length || levels.length > 8) return notify("Enter between 1 and 8 levels, separated by commas.", "error");
+  const { error } = await client.from("coach_teams").update({ rider_levels: levels, updated_at: new Date().toISOString() }).eq("id", teamId).eq("coach_id", state.user.id);
+  if (error) return notify(messageFrom(error), "error");
+  notify("Team levels saved.");
   await renderTeams();
 }
 
