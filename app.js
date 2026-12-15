@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.220";
+const RELEASE_VERSION = "2.14.221";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -1827,8 +1827,9 @@ async function loadTeamSettings(userId) {
       ranking_label: String(settings.ranking_label || "").slice(0, 40),
       country_code: String(settings.country_code || ""),
       group_labels: settings.group_labels && typeof settings.group_labels === "object" ? settings.group_labels : {},
+      custom_groups: Array.isArray(settings.custom_groups) ? settings.custom_groups : [],
     };
-    try { applyTeamGroupLabels(state.teamSettings.group_labels); } catch (error) { console.warn("Group names unavailable", error); }
+    try { applyTeamGroupLabels(state.teamSettings.group_labels, state.teamSettings.custom_groups); } catch (error) { console.warn("Group names unavailable", error); }
   };
   const cached = readCachedTeamSettings(userId);
   if (cached) apply(cached);
@@ -1838,7 +1839,7 @@ async function loadTeamSettings(userId) {
     if (state.user?.id !== userId) return;
     const changedZone = cached && cached.timezone !== data.timezone;
     apply(data);
-    try { localStorage.setItem(`jkcrew-team-settings:${userId}`, JSON.stringify({ timezone: data.timezone, coach_name: data.coach_name, country_code: data.country_code, ranking_label: data.ranking_label, group_labels: data.group_labels })); } catch {}
+    try { localStorage.setItem(`jkcrew-team-settings:${userId}`, JSON.stringify({ timezone: data.timezone, coach_name: data.coach_name, country_code: data.country_code, ranking_label: data.ranking_label, group_labels: data.group_labels, custom_groups: data.custom_groups })); } catch {}
     if (changedZone && state.sessionReadyUserId === userId) void navigate(state.view);
   })().catch((error) => console.warn("Team settings unavailable; using Brisbane time", error));
   // First launch waits for the team clock so the first week shown is the right one.
@@ -4973,30 +4974,69 @@ const coachGroups = [
 ];
 const DEFAULT_COACH_GROUP_LABELS = new Map(coachGroups.map(([id, label]) => [id, label]));
 
-// Each team can rename its groups; the group ids never change.
-function applyTeamGroupLabels(labels = {}) {
+// Each team can rename the built-in groups and add its own (ids g_xxxxxxxx).
+function applyTeamGroupLabels(labels = {}, customGroups = []) {
   const custom = labels && typeof labels === "object" && !Array.isArray(labels) ? labels : {};
-  coachGroups.forEach((group) => {
-    const name = typeof custom[group[0]] === "string" ? custom[group[0]].replace(/[<>"&`]/g, "").trim().slice(0, 30) : "";
-    group[1] = name || DEFAULT_COACH_GROUP_LABELS.get(group[0]);
-  });
+  const clean = (value) => String(value || "").replace(/[<>"&`]/g, "").trim().slice(0, 30);
+  for (let index = coachGroups.length - 1; index >= 0; index -= 1) {
+    if (!DEFAULT_COACH_GROUP_LABELS.has(coachGroups[index][0])) coachGroups.splice(index, 1);
+  }
+  coachGroups.forEach((group) => { group[1] = clean(custom[group[0]]) || DEFAULT_COACH_GROUP_LABELS.get(group[0]); });
+  const added = (Array.isArray(customGroups) ? customGroups : [])
+    .filter((group) => /^g_[a-z0-9]{8}$/.test(String(group?.id || "")) && clean(group?.name))
+    .map((group) => [group.id, clean(group.name)]);
+  const injuredIndex = coachGroups.findIndex(([id]) => id === injuredGroupId);
+  coachGroups.splice(injuredIndex < 0 ? coachGroups.length : injuredIndex, 0, ...added);
+}
+
+const isCustomCoachGroup = (groupId) => /^g_[a-z0-9]{8}$/.test(String(groupId || ""));
+
+function storeTeamGroups(changes) {
+  state.teamSettings = { ...(state.teamSettings || {}), ...changes };
+  applyTeamGroupLabels(state.teamSettings.group_labels, state.teamSettings.custom_groups);
+  try {
+    const key = `jkcrew-team-settings:${state.user.id}`;
+    const cached = JSON.parse(localStorage.getItem(key) || "null");
+    if (cached) localStorage.setItem(key, JSON.stringify({ ...cached, ...changes }));
+  } catch {}
+  cacheClear("roster");
+  cacheClear("session-viewer-roster:");
 }
 
 async function renameCoachGroup(groupId) {
   const current = coachGroupLabel(groupId);
-  const answer = window.prompt(`Rename "${current}" (leave blank to reset to "${DEFAULT_COACH_GROUP_LABELS.get(groupId)}")`, current);
+  const custom = isCustomCoachGroup(groupId);
+  const answer = window.prompt(custom ? `Rename "${current}"` : `Rename "${current}" (leave blank to reset to "${DEFAULT_COACH_GROUP_LABELS.get(groupId)}")`, current);
   if (answer === null) return;
-  const { data, error } = await withTimeout(client.rpc("set_my_team_group_label", { p_group: groupId, p_label: answer.trim() }), "Rename group", 10000);
+  if (custom && !answer.trim()) return notify("Give the group a name.", "error");
+  const { data, error } = await withTimeout(custom
+    ? client.rpc("rename_my_team_group", { p_group: groupId, p_name: answer.trim() })
+    : client.rpc("set_my_team_group_label", { p_group: groupId, p_label: answer.trim() }), "Rename group", 10000);
   if (error) return notify(messageFrom(error, "The group name could not be saved."), "error");
-  const labels = data && typeof data === "object" && !Array.isArray(data) ? data : {};
-  state.teamSettings = { ...(state.teamSettings || {}), group_labels: labels };
-  applyTeamGroupLabels(labels);
-  try {
-    const key = `jkcrew-team-settings:${state.user.id}`;
-    const cached = JSON.parse(localStorage.getItem(key) || "null");
-    if (cached) localStorage.setItem(key, JSON.stringify({ ...cached, group_labels: labels }));
-  } catch {}
+  if (custom) storeTeamGroups({ custom_groups: Array.isArray(data) ? data : [] });
+  else storeTeamGroups({ group_labels: data && typeof data === "object" && !Array.isArray(data) ? data : {} });
   notify(answer.trim() ? "Group renamed." : "Group name reset.");
+  await renderCrew();
+}
+
+async function addCoachGroup() {
+  const answer = window.prompt("Name the new group (for example Podium squad)", "");
+  if (answer === null) return;
+  if (!answer.trim()) return notify("Give the group a name.", "error");
+  const { data, error } = await withTimeout(client.rpc("add_my_team_group", { p_name: answer.trim() }), "Add group", 10000);
+  if (error) return notify(messageFrom(error, "The group could not be added."), "error");
+  storeTeamGroups({ custom_groups: Array.isArray(data) ? data : [] });
+  notify("Group added. Drag riders into it.");
+  await renderCrew();
+}
+
+async function removeCoachGroup(groupId) {
+  if (!isCustomCoachGroup(groupId)) return;
+  if (!window.confirm(`Remove "${coachGroupLabel(groupId)}"? It has no riders in it.`)) return;
+  const { data, error } = await withTimeout(client.rpc("remove_my_team_group", { p_group: groupId }), "Remove group", 10000);
+  if (error) return notify(messageFrom(error, "The group could not be removed."), "error");
+  storeTeamGroups({ custom_groups: Array.isArray(data) ? data : [] });
+  notify("Group removed.");
   await renderCrew();
 }
 const heatStatuses = {
@@ -17163,7 +17203,7 @@ async function renderCrew() {
       ? `${athletes.length} athlete${athletes.length === 1 ? "" : "s"} out injured`
       : groupId === "elite" ? `${athletes.length} rider${athletes.length === 1 ? "" : "s"}`
       : `${athletes.length} student${athletes.length === 1 ? "" : "s"}`;
-    return `<section class="group-column group-${groupId}" data-group="${groupId}"><div class="group-head"><div><div class="panel-title">${escapeHtml(label)}</div><div class="panel-meta">${groupMeta}</div></div><button class="group-rename-btn" type="button" data-rename-group="${groupId}" aria-label="Rename ${escapeHtml(label)}" title="Rename group">✎</button></div><div class="group-list">${students}</div></section>`;
+    return `<section class="group-column group-${groupId}" data-group="${groupId}"><div class="group-head"><div><div class="panel-title">${escapeHtml(label)}</div><div class="panel-meta">${groupMeta}</div></div><span class="group-head-actions">${isCustomCoachGroup(groupId) && !athletes.length ? `<button class="group-rename-btn" type="button" data-remove-group-id="${groupId}" aria-label="Remove ${escapeHtml(label)}" title="Remove empty group">🗑</button>` : ""}<button class="group-rename-btn" type="button" data-rename-group="${groupId}" aria-label="Rename ${escapeHtml(label)}" title="Rename group">✎</button></span></div><div class="group-list">${students}</div></section>`;
   }).join("");
   const options = available.map((athlete) => `<option value="${athlete.id}">${escapeHtml(athlete.display_name)}</option>`).join("");
   document.querySelector("#view").innerHTML = `
@@ -17171,7 +17211,7 @@ async function renderCrew() {
     <section class="coach-dashboard-top">${statCard("Total students", roster.length, "", "Assigned to your crew", "compact-stat-card")}${coachLiveActivityHtml(liveActivity)}</section>
     ${available.length ? `<section class="panel new-riders-panel"><div class="panel-head"><div><div class="panel-title">New riders to add (${available.length})</div><div class="panel-meta">They joined your team with an invite. Add them, then drag them into a group.</div></div></div>
       <div class="new-riders-names">${available.slice(0, 12).map((athlete) => `<span>${escapeHtml(athlete.display_name)}</span>`).join("")}${available.length > 12 ? `<span>+${available.length - 12} more</span>` : ""}</div></section>` : ""}
-    <section class="groups-grid">${groupsHtml}</section>
+    <section class="groups-grid">${groupsHtml}<button class="group-add-tile" type="button" data-add-group aria-label="Add a training group"><span aria-hidden="true">+</span>Add group</button></section>
     <section class="panel"><div class="panel-head"><div class="panel-title">Add an athlete</div><div class="panel-meta">They need an account first</div></div>
       ${available.length ? `<form id="add-athlete-form" class="trick-form"><div class="field"><label for="athlete-id">Available athletes</label><select id="athlete-id" name="athleteId">${options}</select></div><button class="primary-btn" type="submit">Add to crew</button></form>` : `<div class="empty">Every available athlete is already linked.</div>`}
     </section>
@@ -17210,6 +17250,8 @@ async function renderCrew() {
   document.querySelectorAll("[data-remove-athlete-group]").forEach((button) => button.addEventListener("click", () => removeAthleteFromGroup(button.dataset.removeAthleteGroup, button.dataset.removeGroup)));
   document.querySelectorAll("[data-rider-access-toggle]").forEach(button => button.addEventListener("click", toggleRiderFeatureAccess));
   document.querySelectorAll("[data-rename-group]").forEach((button) => button.addEventListener("click", () => renameCoachGroup(button.dataset.renameGroup)));
+  document.querySelectorAll("[data-remove-group-id]").forEach((button) => button.addEventListener("click", () => removeCoachGroup(button.dataset.removeGroupId)));
+  document.querySelector("[data-add-group]")?.addEventListener("click", addCoachGroup);
   document.querySelectorAll("[data-rider-level]").forEach((select) => {
     select.dataset.previous = select.value;
     select.addEventListener("change", saveRiderLevel);
