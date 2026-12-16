@@ -78,6 +78,12 @@ manifest.short_name = GB_SHORT_NAME;
 manifest.description = "Private GB Squad copy of the JKC Performance App.";
 writeFileSync(join(OUT, "manifest.webmanifest"), `${JSON.stringify(manifest, null, 2)}\n`);
 
+// 3b. Fonts are served from this site (vendor/fonts), so the GB copy never
+//     sends visitors' IP addresses to Google Fonts.
+replaceExact("index.html", /\s*<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">/, "");
+replaceExact("index.html", /\s*<link rel="preconnect" href="https:\/\/fonts\.gstatic\.com" crossorigin>/, "");
+replaceExact("index.html", /<link media="print" onload="this\.media='all'" href="https:\/\/fonts\.googleapis\.com\/css2\?[^"]+" rel="stylesheet">/, '<link rel="stylesheet" href="vendor/fonts/fonts.css">');
+
 // 4. Its own offline cache and notification handling, separate from the main app
 //    on the same web address.
 replaceExact("sw.js", 'const CACHE_PREFIX = "jkcrew-shell-";', 'const CACHE_PREFIX = "jkcrew-gb-shell-";');
@@ -91,10 +97,10 @@ const leftovers = [];
     if (statSync(path).isDirectory()) { scan(path); continue; }
     if (!/\.(js|css|html|json|webmanifest)$/.test(name)) continue;
     const text = readFileSync(path, "utf8");
-    if (text.includes(MAIN_REF) || text.includes("sb_publishable_Y93G0kTt")) leftovers.push(path.slice(ROOT.length + 1));
+    if (text.includes(MAIN_REF) || text.includes("sb_publishable_Y93G0kTt") || /fonts\.(googleapis|gstatic)\.com/.test(text)) leftovers.push(path.slice(ROOT.length + 1));
   }
 })(OUT);
-if (leftovers.length) throw new Error(`Main database still referenced in: ${leftovers.join(", ")}`);
+if (leftovers.length) throw new Error(`Main database or Google Fonts still referenced in: ${leftovers.join(", ")}`);
 if (!existsSync(join(OUT, "sw.js"))) throw new Error("sw.js missing from the GB copy");
 
 console.log(`GB copy built in gb/ (${photos.length} garage photos). Connected only to ${GB_URL}.`);
