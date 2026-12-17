@@ -19951,14 +19951,14 @@ function coachReviewWorkspaceHtml(request) {
     <div class="coach-review-tool-deck">
       <div class="coach-review-analysis-tools" role="group" aria-label="On-screen drawing tools">
         <button class="coach-review-draw-toggle ${state.videoReviewDrawEnabled ? "active" : ""}" type="button" data-review-draw-toggle aria-pressed="${state.videoReviewDrawEnabled}">${state.videoReviewDrawEnabled ? "Draw on" : "Draw"}</button>
-        <button class="${state.videoReviewDrawTool === "pen" ? "active" : ""}" type="button" data-review-draw-tool="pen" aria-pressed="${state.videoReviewDrawTool === "pen"}">Pen</button>
-        <button class="${state.videoReviewDrawTool === "line" ? "active" : ""}" type="button" data-review-draw-tool="line" aria-pressed="${state.videoReviewDrawTool === "line"}">Line</button>
-        <button class="${state.videoReviewDrawTool === "arrow" ? "active" : ""}" type="button" data-review-draw-tool="arrow" aria-pressed="${state.videoReviewDrawTool === "arrow"}">Arrow</button>
+        <button class="${state.videoReviewDrawTool === "pen" ? "active" : ""}" type="button" data-review-draw-tool="pen" aria-pressed="${state.videoReviewDrawTool === "pen"}" aria-label="Pen" title="Pen">✎</button>
+        <button class="${state.videoReviewDrawTool === "line" ? "active" : ""}" type="button" data-review-draw-tool="line" aria-pressed="${state.videoReviewDrawTool === "line"}" aria-label="Line" title="Line">／</button>
+        <button class="${state.videoReviewDrawTool === "arrow" ? "active" : ""}" type="button" data-review-draw-tool="arrow" aria-pressed="${state.videoReviewDrawTool === "arrow"}" aria-label="Arrow" title="Arrow">↗</button>
         ${[["circle", "Circle", "◯"], ["box", "Box", "▢"], ["text", "Text", "Aa"], ["timer", "Stopwatch", "⏱"]].map(([tool, label, icon]) => `<button class="${state.videoReviewDrawTool === tool ? "active" : ""}" type="button" data-review-draw-tool="${tool}" aria-pressed="${state.videoReviewDrawTool === tool}" aria-label="${label}" title="${label}">${icon}</button>`).join("")}
         <span class="coach-review-colour-dots" role="group" aria-label="Drawing colours">${["#ff3b30", "#ffd60a", "#30d158", "#20e3c3", "#0a84ff", "#ffffff"].map((colour) => `<button type="button" class="coach-review-colour-dot" data-review-colour-dot="${colour}" style="--dot:${colour}" aria-label="Colour ${colour}" aria-pressed="${String(state.videoReviewDrawColor).toLowerCase() === colour}"></button>`).join("")}</span>
         <label class="coach-review-colour"><input type="color" value="${escapeHtml(state.videoReviewDrawColor)}" aria-label="Drawing colour" data-review-draw-colour></label>
-        <button type="button" data-review-draw-undo>Undo</button>
-        <button type="button" data-review-draw-clear>Clear</button>
+        <button type="button" data-review-draw-undo aria-label="Undo" title="Undo">↶</button>
+        <button type="button" data-review-draw-clear aria-label="Clear drawings" title="Clear drawings">🗑</button>
       </div>
     </div>
     </section>
@@ -20796,7 +20796,7 @@ function updateCoachReviewPlayerUi() {
   if (!video) return;
   if (scrubber) scrubber.value = String(video.duration ? Math.round((video.currentTime / video.duration) * 1000) : 0);
   if (time) time.textContent = `${coachReviewFrameTime(video.currentTime)} / ${videoReviewTimeLabel(video.duration)}`;
-  if (play) play.textContent = video.paused ? "Play" : "Pause";
+  if (play) { play.textContent = video.paused ? "Play" : "Pause"; play.dataset.state = video.paused ? "paused" : "playing"; }
   const bubble = document.querySelector("#coach-review-bubble");
   if (bubble) {
     bubble.textContent = coachReviewFrameTime(video.currentTime);
@@ -20851,7 +20851,7 @@ function bindCoachVideoReviewEditor() {
   const updateExpand = () => {
     const expanded = Boolean(player && (fullscreen() === player || player.classList.contains("is-expanded")));
     if (expand) {
-      expand.textContent = expanded ? "Exit expanded view" : "⛶ Expand";
+      expand.textContent = expanded ? "✕ Close" : "⛶ Expand";
       expand.setAttribute("aria-expanded", String(expanded));
       expand.setAttribute("aria-label", expanded ? "Exit expanded view" : "Expand analysis player");
     }
@@ -20902,6 +20902,15 @@ function bindCoachVideoReviewEditor() {
     if (!video.duration) return;
     seekCoachReviewVideos((Number(event.target.value || 0) / 1000) * video.duration);
   });
+  // Expanded view shows one speed button; tapping it opens the list, like a menu.
+  const speedRow = document.querySelector(".coach-review-speed-row");
+  speedRow?.addEventListener("click", (event) => {
+    const target = event.target.closest("[data-review-speed]");
+    const compact = Boolean(player && (fullscreen() === player || player.classList.contains("is-expanded")));
+    if (!target || !compact) return;
+    if (!speedRow.classList.contains("open")) { speedRow.classList.add("open"); event.stopPropagation(); return; }
+    speedRow.classList.remove("open");
+  }, true);
   document.querySelectorAll("[data-review-speed]").forEach((button) => button.addEventListener("click", () => {
     const requestedSpeed = Number(button.dataset.reviewSpeed || 1);
     try {
