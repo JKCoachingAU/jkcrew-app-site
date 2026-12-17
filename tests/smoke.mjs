@@ -52,7 +52,9 @@ const tricktionaryRenameMigration = readdirSync(join(root, "supabase/migrations"
   .filter((name) => name.endsWith(".sql") && name > "20260903085841_harden_tricktionary_compatibility.sql")
   .map((name) => ({ name, contents: read(`supabase/migrations/${name}`) }))
   .find(({ contents }) => contents.includes("create or replace function public.rename_tricktionary_entry")) || null;
-const version = "2.14.211";
+// The release version is read from the app itself, so this check follows every release without a manual edit.
+const version = app.match(/RELEASE_VERSION = "(\d+\.\d+\.\d+)"/)?.[1];
+assert(version, "app.js must declare its release version");
 
 function functionBody(name) {
   const start = app.indexOf(`function ${name}`);
@@ -1150,7 +1152,7 @@ const retiredVenueMigration = read("supabase/migrations/20260827054000_retire_du
 assert(retiredVenueMigration.includes("private.retired_coach_venue_backups"), "Removed coach location buttons need a private recovery archive");
 assert(retiredVenueMigration.includes("lower(trim(venue.name)) in ('hotbox', 'default daily list')"), "Coach location cleanup must target only the exact duplicate menu entries");
 assert(functionBody("renderStudentProfile").includes("Edit current list"), "Coach rider profiles need a prominent current-list action");
-assert(functionBody("renderStudentProfile").includes("Schedule next week's list"), "Coach rider profiles need a prominent next-week planner action");
+assert(functionBody("renderStudentProfile").includes('id="schedule-next-week-list">Schedule next week'), "Coach rider profiles need a prominent next-week planner action");
 assert(functionBody("renderStudentProfile").includes("compactStudentProfilePanels(view)"), "Coach rider profile tools should be collapsed into clean sections");
 assert(functionBody("renderStudentProfile").includes("riderProfileSelectorHtml"), "Rider Profiles must open through a rider dropdown");
 for (const removedProfileSection of ["XP history", "Point history", "Completion history", "Injury reports", "Waivers, forms & documents", "Private rider records", "parentUpdatePanel", "extraTricksSection"]) {
@@ -1593,14 +1595,14 @@ assert(submitHelpRequestBody.includes('state.profile?.role !== "athlete"'), "Vid
 assert(submitHelpRequestBody.includes("RIDER_VIDEO_MAX_BYTES"), "Rider video upload must enforce the hosted file limit");
 assert(submitHelpRequestBody.includes("RIDER_VIDEO_MAX_SECONDS"), "Rider video upload must enforce the clip duration limit");
 assert(submitHelpRequestBody.includes('state.view === "coaching"'), "Successful Coaching uploads must refresh the Coaching page");
-assert(submitHelpRequestBody.includes('button.textContent = "Send video to Coach JK"'), "Failed Coaching uploads must restore the refined send-button label");
+assert(submitHelpRequestBody.includes('button.textContent = ("Send video to " + coachName()'), "Failed Coaching uploads must restore the refined send-button label");
 assert(!submitHelpRequestBody.includes("RILEY"), "All linked athletes must be able to submit private videos");
 assert(functionBody("uploadHelpVideoFile").includes("uploadHelpVideoResumable"), "Phone videos above 6MB must use resumable upload");
 assert(functionBody("loadTusClient").includes("TUS_CLIENT_INTEGRITY"), "The pinned resumable uploader must verify its CDN integrity");
 const coachReviewWorkspace = functionBody("coachReviewWorkspaceHtml");
 assert(!coachReviewWorkspace.includes("Riley-only"), "The live coach review workspace must not retain canary wording");
 assert(coachReviewWorkspace.includes("coach-review-canvas"), "Coach review must include an on-video drawing layer");
-assert(coachReviewWorkspace.includes("[1, 0.5, 0.25, 0.125]"), "Coach review must include eighth-speed slow motion");
+assert(coachReviewWorkspace.includes("[2, 1.5, 1.25, 1, 0.5, 0.25, 0.125]"), "Coach review must include eighth-speed slow motion");
 assert(coachReviewWorkspace.includes("data-help-reply"), "Coach review must preserve the existing private reply workflow");
 assert(coachReviewWorkspace.includes("data-review-record-toggle"), "Every coach review must include voice-and-drawing recording controls");
 assert(coachReviewWorkspace.includes('data-coach-analysis="1"'), "Private rider media must use the origin-clean analysis loader");
@@ -1722,7 +1724,8 @@ for (const route of ["command", "videoReviews"]) {
 }
 const startupPushRouteMatch = app.match(/const allowedPushViews = new Set\((\[[^;]+\])\);/);
 assert(startupPushRouteMatch, "Cold-start push links must retain an explicit route allowlist");
-const startupPushRoutes = new Set(JSON.parse(startupPushRouteMatch[1]));
+// The list may end with an owner-only extra (a spread), so read the quoted route names rather than parsing it as JSON.
+const startupPushRoutes = new Set([...startupPushRouteMatch[1].matchAll(/"([A-Za-z]+)"/g)].map((entry) => entry[1]));
 for (const route of ["home", "coaching", "board", "challenges", "contests", "command", "videoReviews", "parentWeek", "parentCoaching", "parentCalendar", "parentMore", "uciSchedule"]) {
   assert(startupPushRoutes.has(route), `Cold-start push links must preserve the ${route} route`);
 }
