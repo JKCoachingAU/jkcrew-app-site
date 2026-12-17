@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.226";
+const RELEASE_VERSION = "2.14.227";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -19919,11 +19919,13 @@ function coachReviewWorkspaceHtml(request) {
         <video id="coach-review-video" src="${escapeHtml(riderVideoUrl)}" crossorigin="anonymous" playsinline preload="auto" aria-label="Rider clip"></video>
         <canvas id="coach-review-canvas" class="coach-review-canvas ${state.videoReviewDrawEnabled ? "drawing" : ""}" aria-label="Video drawing layer"></canvas>
         <div class="coach-review-stage-label"><span>Rider clip</span><strong id="coach-review-speed-label">1×</strong></div>
+        <button class="coach-review-zoom-reset" type="button" data-review-zoom-reset hidden>Reset</button>
       </div>
       <div class="coach-review-stage coach-review-reference-stage" id="coach-review-reference-stage" ${comparison ? "" : "hidden"}>
         <video id="coach-review-reference-video" ${comparison ? `src="${escapeHtml(comparison.url)}"` : ""} muted playsinline preload="auto" aria-label="Reference clip"></video>
         <canvas id="coach-review-reference-canvas" class="coach-review-canvas ${state.videoReviewDrawEnabled ? "drawing" : ""}" aria-label="Reference clip drawing layer"></canvas>
         <div class="coach-review-stage-label"><span>Reference clip</span></div>
+        <button class="coach-review-zoom-reset" type="button" data-review-zoom-reset hidden>Reset</button>
       </div>
     </div>
     <div class="coach-review-playback" aria-label="Video playback controls">
@@ -19977,7 +19979,7 @@ function coachReviewWorkspaceHtml(request) {
       <button class="primary-btn" type="button" data-load-help-video="${request.id}" data-coach-analysis="1">Open review player</button>
       <button class="secondary-btn compact-btn coach-review-studio-back" type="button" data-review-studio-close>← Back to clips</button>
     </div>`;
-  const savedReply = hasSavedReply ? `<div class="coach-review-saved-reply"><strong>Feedback already sent</strong>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : ""}${coachVideoUrl ? `<video class="help-video" src="${escapeHtml(coachVideoUrl)}" controls playsinline preload="metadata"></video>` : ""}</div>` : "";
+  const savedReply = hasSavedReply ? `<div class="coach-review-saved-reply"><strong>Feedback already sent</strong>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : ""}${coachVideoUrl ? `<video class="help-video" src="${escapeHtml(coachVideoUrl)}" controls playsinline preload="metadata"></video><button class="secondary-btn compact-btn" type="button" data-save-help-video="${request.id}" data-save-kind="coach" data-save-name="${escapeHtml(`${athlete.display_name || "rider"}-coaching-review`)}">Save coaching video</button>` : ""}</div>` : "";
   return `<section class="coach-review-workspace" aria-label="Rider video analysis workspace">
     <header class="coach-review-workspace-head">
       <div class="person">${avatarHtml(athlete)}<div class="person-name"><div class="eyebrow">Private rider review</div><strong>${escapeHtml(athlete.display_name)}</strong><small>Submitted ${dateLabel(request.created_at)} · ${videoSizeLabel(request.video_size_bytes)} ${escapeHtml(videoFormat)}</small></div></div>
@@ -19992,7 +19994,7 @@ function coachReviewWorkspaceHtml(request) {
       <aside class="coach-review-feedback">
         <button class="coach-review-sheet-close" type="button" data-review-close-sheet aria-label="Back to the video">✕</button>
         <h3>Feedback for ${escapeHtml(athleteFirstName)}</h3>
-        ${recordedReply ? `<div class="coach-review-sheet-recording"><video src="${escapeHtml(recordedReply.url)}" controls playsinline preload="metadata"></video><div><strong>Your recorded review</strong><small>${videoReviewTimeLabel(recordedReply.durationSeconds)} · ${videoSizeLabel(recordedReply.file?.size)}</small><span><button class="secondary-btn compact-btn" type="button" data-review-sheet-rerecord>Record again</button><button class="secondary-btn compact-btn" type="button" data-review-sheet-remove="${request.id}">Delete</button></span></div></div>` : ""}
+        ${recordedReply ? `<div class="coach-review-sheet-recording"><video src="${escapeHtml(recordedReply.url)}" controls playsinline preload="metadata"></video><div><strong>Your recorded review</strong><small>${videoReviewTimeLabel(recordedReply.durationSeconds)} · ${videoSizeLabel(recordedReply.file?.size)}</small><span><button class="secondary-btn compact-btn" type="button" data-review-sheet-save="${request.id}">Save video</button><button class="secondary-btn compact-btn" type="button" data-review-sheet-rerecord>Record again</button><button class="secondary-btn compact-btn" type="button" data-review-sheet-remove="${request.id}">Delete</button></span></div></div>` : ""}
         ${savedReply}
         <form class="reply-form" data-help-reply="${request.id}">
           <div class="field coach-review-subject-field"><label for="central-subject-${request.id}">Subject</label><input id="central-subject-${request.id}" name="subject" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Barspin timing"></div>
@@ -20465,34 +20467,47 @@ function paintCoachReviewRecordingFrame(session) {
   context.fillStyle = "#000";
   context.fillRect(0, 0, outputCanvas.width, outputCanvas.height);
   const clipRects = { rider: { x: 0, y: 0, width: outputCanvas.width, height: outputCanvas.height } };
+  // Draw a clip into its rectangle with the coach's zoom/position, cropped to the given area.
+  const paintClip = (video, view, rect, area) => {
+    const zoom = state.videoReviewZoom?.get(requestId)?.[view];
+    if (!zoom || (zoom.scale === 1 && !zoom.x && !zoom.y)) return context.drawImage(video, rect.x, rect.y, rect.width, rect.height);
+    const width = rect.width * zoom.scale, height = rect.height * zoom.scale;
+    context.save();
+    context.beginPath();
+    context.rect(area.x, area.y, area.width, area.height);
+    context.clip();
+    context.drawImage(video, rect.x + (rect.width - width) / 2 + zoom.x * rect.width, rect.y + (rect.height - height) / 2 + zoom.y * rect.height, width, height);
+    context.restore();
+  };
+  const whole = { x: 0, y: 0, width: outputCanvas.width, height: outputCanvas.height };
   if (referenceVideo && state.videoReviewOverlay) {
-    const fit = (video) => {
+    const fit = (video, view) => {
       const scale = Math.min(outputCanvas.width / video.videoWidth, outputCanvas.height / video.videoHeight);
       const width = video.videoWidth * scale, height = video.videoHeight * scale;
       const rect = { x: (outputCanvas.width - width) / 2, y: (outputCanvas.height - height) / 2, width, height };
-      context.drawImage(video, rect.x, rect.y, width, height);
+      paintClip(video, view, rect, whole);
       return rect;
     };
-    clipRects.rider = fit(sourceVideo);
+    clipRects.rider = fit(sourceVideo, "rider");
     context.save();
     context.globalAlpha = Math.min(0.9, Math.max(0.1, Number(state.videoReviewOverlayOpacity || 0.5)));
-    fit(referenceVideo);
+    fit(referenceVideo, "reference");
     context.restore();
   } else if (referenceVideo) {
     const gap = 12, half = (outputCanvas.width - gap * 3) / 2;
-    const contain = (video, left) => {
+    const contain = (video, left, view) => {
       const scale = Math.min(half / video.videoWidth, (outputCanvas.height - 64) / video.videoHeight);
       const width = video.videoWidth * scale, height = video.videoHeight * scale;
       const rect = { x: left + (half - width) / 2, y: 52 + (outputCanvas.height - 64 - height) / 2, width, height };
-      context.drawImage(video, rect.x, rect.y, width, height);
+      paintClip(video, view, rect, { x: left, y: 52, width: half, height: outputCanvas.height - 64 });
       return rect;
     };
-    clipRects.rider = contain(sourceVideo, gap);
-    clipRects.reference = contain(referenceVideo, gap * 2 + half);
+    clipRects.rider = contain(sourceVideo, gap, "rider");
+    clipRects.reference = contain(referenceVideo, gap * 2 + half, "reference");
     context.fillStyle = "#eaf4f8"; context.font = "600 20px sans-serif"; context.textBaseline = "top";
     context.fillText("Rider clip", gap + 8, 16);
     context.fillText("Second view", gap * 2 + half + 8, 16);
-  } else if (sourceVideo.readyState >= 2) context.drawImage(sourceVideo, 0, 0, outputCanvas.width, outputCanvas.height);
+  } else if (sourceVideo.readyState >= 2) paintClip(sourceVideo, "rider", whole, whole);
   const drawings = state.videoReviewDrawings.get(requestId) || [];
   const draft = state.videoReviewActiveRequestId === requestId ? state.videoReviewDraftDrawing : null;
   for (const [view, rect] of Object.entries(clipRects)) {
@@ -20870,6 +20885,7 @@ function bindCoachVideoReviewEditor() {
       canvas.style.height = `${displayHeight}px`;
     }
     redrawCoachReviewCanvas();
+    applyZoom();
   });
   const updateExpand = () => {
     const expanded = Boolean(player && (fullscreen() === player || player.classList.contains("is-expanded")));
@@ -21096,6 +21112,107 @@ function bindCoachVideoReviewEditor() {
     canvas.addEventListener("pointercancel", cancelDrawing);
     canvas.addEventListener("lostpointercapture", cancelDrawing);
   }
+  // Pinch (or scroll) to zoom and drag to move each clip, so two clips can be lined up.
+  // Zoom is stored per clip as { scale, x, y } with x/y as a fraction of the clip's shown size.
+  const zoomFor = (view, create = false) => {
+    const requestId = state.videoReviewActiveRequestId;
+    if (!state.videoReviewZoom) state.videoReviewZoom = new Map();
+    let entry = state.videoReviewZoom.get(requestId);
+    if (!entry && create) { entry = {}; state.videoReviewZoom.set(requestId, entry); }
+    if (entry && !entry[view] && create) entry[view] = { scale: 1, x: 0, y: 0 };
+    return entry?.[view] || null;
+  };
+  const shownSize = (paneVideo) => {
+    const ratio = paneVideo.videoWidth && paneVideo.videoHeight ? paneVideo.videoWidth / paneVideo.videoHeight : 1;
+    const width = Math.min(paneVideo.clientWidth, paneVideo.clientHeight * ratio) || 1;
+    return { width, height: width / ratio };
+  };
+  const clampZoom = (zoom) => {
+    zoom.scale = Math.min(6, Math.max(1, zoom.scale));
+    const limit = (zoom.scale - 1) / 2 + 0.35;
+    zoom.x = Math.min(limit, Math.max(-limit, zoom.x));
+    zoom.y = Math.min(limit, Math.max(-limit, zoom.y));
+    if (zoom.scale < 1.02 && Math.abs(zoom.x) < 0.02 && Math.abs(zoom.y) < 0.02) Object.assign(zoom, { scale: 1, x: 0, y: 0 });
+  };
+  function applyZoom() {
+    for (const pane of panes) {
+      const zoom = zoomFor(pane.view);
+      const moved = Boolean(zoom && (zoom.scale !== 1 || zoom.x || zoom.y));
+      const size = shownSize(pane.video);
+      pane.video.style.transform = moved ? `translate(${zoom.x * size.width}px, ${zoom.y * size.height}px) scale(${zoom.scale})` : "";
+      pane.stage.classList.toggle("is-zoomed", moved);
+      const reset = pane.stage.querySelector("[data-review-zoom-reset]");
+      if (reset) { reset.hidden = !moved; if (moved) reset.textContent = `${zoom.scale.toFixed(1)}× · Reset`; }
+    }
+  }
+  for (const pane of panes) {
+    const { stage, view } = pane;
+    const touches = new Map();
+    let gesture = null;
+    const local = (event) => { const box = stage.getBoundingClientRect(); return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2 }; };
+    const begin = () => {
+      const zoom = zoomFor(view, true);
+      const size = shownSize(pane.video);
+      const points = [...touches.values()];
+      const mid = points.length > 1 ? { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 } : points[0];
+      const spread = points.length > 1 ? Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) || 1 : 0;
+      gesture = { zoom, size, mid, spread, scale: zoom.scale, x: zoom.x * size.width, y: zoom.y * size.height, count: points.length };
+    };
+    const zoomAround = (zoom, size, point, startScale, startX, startY, nextScale, nextPoint) => {
+      // Keep the spot under the fingers under the fingers.
+      const anchorX = (point.x - startX) / startScale, anchorY = (point.y - startY) / startScale;
+      zoom.scale = Math.min(6, Math.max(1, nextScale));
+      zoom.x = (nextPoint.x - anchorX * zoom.scale) / size.width;
+      zoom.y = (nextPoint.y - anchorY * zoom.scale) / size.height;
+      clampZoom(zoom);
+    };
+    stage.addEventListener("pointerdown", (event) => {
+      if (event.target.closest("button")) return;
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      touches.set(event.pointerId, local(event));
+      if (touches.size === 2) {
+        // A second finger means zoom, not draw: drop any half-drawn line.
+        if (state.videoReviewDraftDrawing) { state.videoReviewDraftDrawing = null; activePointerId = null; redrawCoachReviewCanvas(); }
+        event.stopPropagation();
+        begin();
+      } else if (touches.size === 1 && !state.videoReviewDrawEnabled && zoomFor(view)?.scale > 1) begin();
+    }, true);
+    stage.addEventListener("pointermove", (event) => {
+      if (!touches.has(event.pointerId)) return;
+      touches.set(event.pointerId, local(event));
+      if (!gesture || gesture.count !== touches.size) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const points = [...touches.values()];
+      if (points.length > 1) {
+        const mid = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+        const spread = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) || 1;
+        zoomAround(gesture.zoom, gesture.size, gesture.mid, gesture.scale, gesture.x, gesture.y, gesture.scale * spread / gesture.spread, mid);
+      } else zoomAround(gesture.zoom, gesture.size, gesture.mid, gesture.scale, gesture.x, gesture.y, gesture.scale, points[0]);
+      applyZoom();
+    }, true);
+    const release = (event) => {
+      if (!touches.delete(event.pointerId)) return;
+      const wasGesture = Boolean(gesture);
+      gesture = null;
+      if (wasGesture) event.stopPropagation();
+      if (touches.size === 1 && wasGesture && !state.videoReviewDrawEnabled) begin();
+    };
+    stage.addEventListener("pointerup", release, true);
+    stage.addEventListener("pointercancel", release, true);
+    stage.addEventListener("wheel", (event) => {
+      if (!player?.classList.contains("is-expanded")) return;
+      event.preventDefault();
+      const zoom = zoomFor(view, true), size = shownSize(pane.video), point = local(event);
+      zoomAround(zoom, size, point, zoom.scale, zoom.x * size.width, zoom.y * size.height, zoom.scale * Math.exp(-event.deltaY * (event.ctrlKey ? 0.012 : 0.0022)), point);
+      applyZoom();
+    }, { passive: false });
+    stage.querySelector("[data-review-zoom-reset]")?.addEventListener("click", () => {
+      const zoom = zoomFor(view);
+      if (zoom) Object.assign(zoom, { scale: 1, x: 0, y: 0 });
+      applyZoom();
+    });
+  }
   bindCoachReviewComparison(refreshCanvas);
   refreshCanvas();
   updateCoachReviewPlayerUi();
@@ -21263,6 +21380,21 @@ function openCoachReviewStudio(requestId) {
   document.querySelector("[data-review-sheet-rerecord]")?.addEventListener("click", () => {
     setSheet(false);
     document.querySelector("[data-review-record-toggle]")?.click();
+  });
+  document.querySelector("[data-review-sheet-save]")?.addEventListener("click", async (event) => {
+    const reply = state.videoReviewRecordedReplies.get(event.currentTarget.dataset.reviewSheetSave);
+    if (!reply?.file) return notify("There is no recording to save yet.", "error");
+    const extension = /mp4/.test(reply.file.type) ? "mp4" : /quicktime/.test(reply.file.type) ? "mov" : "webm";
+    const rider = (document.querySelector(".coach-review-studio-caption strong")?.textContent || "rider").trim().replace(/[^\w-]+/g, "-");
+    const file = new File([reply.file], `${rider}-coaching-review.${extension}`, { type: reply.file.type });
+    try {
+      // Phones: the share sheet lets the coach save to Photos or Files.
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: "Coaching review" }); return; }
+    } catch (error) { if (error?.name === "AbortError") return; }
+    const link = document.createElement("a");
+    link.href = reply.url; link.download = file.name;
+    document.body.append(link); link.click(); link.remove();
+    notify("Coaching video saved.");
   });
   document.querySelector("[data-review-sheet-remove]")?.addEventListener("click", async (event) => {
     clearCoachRecordedReply(event.currentTarget.dataset.reviewSheetRemove);

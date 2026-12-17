@@ -13603,3 +13603,14 @@ html[data-theme="light"] .auth-feature-la28 p { color: #3d4642; }
 .coach-review-console.has-active .coach-review-feedback h3 { margin-right: 44px; }
 html[data-theme="light"] .coach-review-console.has-active .coach-review-feedback { background: #fff; }
 @media (prefers-reduced-motion: reduce) { .coach-review-console.has-active .coach-review-feedback { transition: none; } }
+
+/* Trick review: pinch/scroll to zoom and drag to move each clip */
+.coach-review-player .coach-review-stage { overflow: hidden; }
+.coach-review-player .coach-review-stage video { transform-origin: center center; will-change: transform; }
+.coach-review-player:is(:fullscreen, .is-expanded) .coach-review-stage { touch-action: none; }
+.coach-review-zoom-reset { position: absolute; z-index: 3; left: 50%; bottom: 10px; transform: translateX(-50%); min-height: 28px; padding: 4px 12px; border: 0; border-radius: 999px; background: rgba(12,14,13,0.72); color: #fff; font: 800 0.62rem var(--mono); letter-spacing: 0.04em; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.coach-review-zoom-reset[hidden] { display: none; }
+.coach-review-player:is(:fullscreen, .is-expanded) #coach-review-stage:only-child .coach-review-zoom-reset,
+.coach-review-player:is(:fullscreen, .is-expanded) .coach-review-views:not(.has-reference) .coach-review-zoom-reset { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 120px); }
+.coach-review-player:is(:fullscreen, .is-expanded) .coach-review-views.has-reference .coach-review-reference-stage .coach-review-zoom-reset { bottom: auto; top: 10px; }
+.coach-review-views.overlay-mode .coach-review-reference-stage .coach-review-zoom-reset { display: none; }
