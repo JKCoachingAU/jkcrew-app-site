@@ -25,7 +25,7 @@ const context = {
   invalidateHelpRequestData() {}, clearHelpVideoPreview() {},
   renderAthleteCoaching: async () => { renders++; if (renderFails) throw Error('Refresh failed'); },
   renderAthleteHome: async () => { renders++; },
-  notify: (message, type) => notifications.push({ message, type }), messageFrom: error => error.message,
+  notify: (message, type) => notifications.push({ message, type }), messageFrom: error => error.message, coachName: () => 'Coach JK',
 };
 vm.createContext(context); vm.runInContext(code, context);
 const event = () => ({ preventDefault() {}, currentTarget: form });
