@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.224";
+const RELEASE_VERSION = "2.14.225";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -19912,7 +19912,7 @@ function coachReviewWorkspaceHtml(request) {
         <div class="coach-review-stage-label"><span>Rider clip</span><strong id="coach-review-speed-label">1×</strong></div>
       </div>
       <div class="coach-review-stage coach-review-reference-stage" id="coach-review-reference-stage" ${comparison ? "" : "hidden"}>
-        <video id="coach-review-reference-video" ${comparison ? `src="${escapeHtml(comparison.url)}"` : ""} muted playsinline preload="metadata" aria-label="Reference clip"></video>
+        <video id="coach-review-reference-video" ${comparison ? `src="${escapeHtml(comparison.url)}"` : ""} muted playsinline preload="auto" aria-label="Reference clip"></video>
         <canvas id="coach-review-reference-canvas" class="coach-review-canvas ${state.videoReviewDrawEnabled ? "drawing" : ""}" aria-label="Reference clip drawing layer"></canvas>
         <div class="coach-review-stage-label"><span>Reference clip</span></div>
       </div>
@@ -19929,6 +19929,7 @@ function coachReviewWorkspaceHtml(request) {
           <button type="button" data-review-step="1" aria-label="Next frame">Frame ›</button>
         </div>
         <div class="coach-review-speed-row" role="group" aria-label="Playback speed"><button type="button" class="coach-review-loop" data-review-loop aria-pressed="false" aria-label="Loop clip" title="Loop">↻</button>${[2, 1.5, 1.25, 1, 0.5, 0.25, 0.125].map((speed) => `<button class="${speed === 1 ? "active" : ""}" type="button" data-review-speed="${speed}" aria-pressed="${speed === 1}" aria-label="${speed} times speed">${({ 0.5: "½×", 0.25: "¼×", 0.125: "⅛×" })[speed] || `${speed}×`}</button>`).join("")}</div>
+        <button type="button" class="coach-review-quick-record" data-review-quick-record data-state="idle" aria-label="Record review" title="Record review" hidden><span class="coach-review-quick-record-dot" aria-hidden="true"></span><time data-review-quick-record-time>REC</time></button>
         <label class="coach-review-frame-rate">Frame rate<select id="coach-review-frame-rate" aria-label="Frame step rate">${[24, 25, 30, 50, 60, 120].map(fps => `<option value="${fps}" ${fps === (comparison?.frameRate || 30) ? "selected" : ""}>${fps} fps</option>`).join("")}</select></label>
       </div>
       <div class="coach-review-link-row" ${comparison ? "" : "hidden"}>
@@ -19942,7 +19943,7 @@ function coachReviewWorkspaceHtml(request) {
       <summary>Align reference clip</summary>
       <div class="coach-review-reference-body">
         <span class="coach-review-reference-name" data-review-reference-name>${escapeHtml(comparison?.name || "Reference clip")}</span>
-        <label for="coach-review-reference-scrubber">Reference position <output id="coach-review-reference-time">0:00.00</output></label>
+        <label for="coach-review-reference-scrubber"><span>Reference position</span> <output id="coach-review-reference-time">0:00.00</output></label>
         <input id="coach-review-reference-scrubber" type="range" min="0" max="1000" value="0" aria-label="Reference clip timeline for alignment">
         <div class="coach-review-reference-buttons"><button type="button" data-review-reference-step="-1" aria-label="Previous frame in reference clip">‹ Frame</button><button type="button" data-review-reference-play>Play reference</button><button type="button" data-review-reference-step="1" aria-label="Next frame in reference clip">Frame ›</button></div>
         <p class="coach-review-compare-private">The reference clip stays on this device. Record your review to send both views.</p>
@@ -20149,6 +20150,7 @@ function bindCoachReviewComparison(refreshCanvas) {
     state.videoReviewComparisons.set(requestId, comparison);
     reference.src = comparison.url;
     reference.muted = true;
+    reference.load();
     showReference(comparison);
     fileInput.value = "";
     refresh();
@@ -20179,10 +20181,18 @@ function bindCoachReviewComparison(refreshCanvas) {
   reference.addEventListener("loadedmetadata", () => {
     if (!current()) return;
     const comparison = activeCoachReviewComparison();
+    // iPhone paints nothing until a frame is decoded: nudge the clip so its first frame shows.
+    if (comparison && !comparison.referenceTime && reference.paused) {
+      const shown = comparison.url;
+      const settle = () => { if (activeCoachReviewComparison()?.url !== shown || comparison.linked || comparison.playingWanted) return; reference.pause(); if (reference.currentTime < 0.3) reference.currentTime = 0.001; refresh(); };
+      try { reference.currentTime = 0.001; } catch (_) {}
+      if (reference.readyState < 2) Promise.resolve(reference.play()).then(settle, () => {});
+    }
     if (comparison?.referenceTime) reference.currentTime = Math.min(reference.duration, comparison.referenceTime);
     if (comparison?.riderTime) video.currentTime = Math.min(video.duration || comparison.riderTime, comparison.riderTime);
     refresh();
   });
+  reference.addEventListener("loadeddata", () => { if (current()) refresh(); });
   reference.addEventListener("timeupdate", () => { if (!current()) return; const comparison = activeCoachReviewComparison(); if (comparison) comparison.referenceTime = reference.currentTime; updateCoachReviewComparisonUi(); });
   reference.addEventListener("play", updateCoachReviewComparisonUi);
   reference.addEventListener("pause", updateCoachReviewComparisonUi);
@@ -20877,6 +20887,26 @@ function bindCoachVideoReviewEditor() {
       notify("This video could not play in this browser. Use Open or Download original instead.", "error");
     }
   });
+  // Small record button inside the player: it presses the main record button and mirrors its state.
+  const quickRecord = document.querySelector("[data-review-quick-record]");
+  const mainRecord = document.querySelector("[data-review-record-toggle]");
+  const recorderPanel = document.querySelector(".coach-review-recorder");
+  if (quickRecord && mainRecord && recorderPanel) {
+    quickRecord.hidden = false;
+    const mirrorRecordState = () => {
+      const recording = recorderPanel.classList.contains("is-recording");
+      const busy = !recording && (recorderPanel.classList.contains("is-finalising") || mainRecord.disabled);
+      quickRecord.dataset.state = recording ? "recording" : busy ? "busy" : "idle";
+      quickRecord.disabled = busy;
+      quickRecord.setAttribute("aria-label", recording ? "Stop recording" : "Record review");
+      const clock = quickRecord.querySelector("[data-review-quick-record-time]");
+      const label = recording ? (document.querySelector("[data-review-record-time]")?.textContent || "0:00") : busy ? "…" : "REC";
+      if (clock && clock.textContent !== label) clock.textContent = label;
+    };
+    quickRecord.addEventListener("click", () => { if (!mainRecord.disabled) mainRecord.click(); });
+    new MutationObserver(mirrorRecordState).observe(recorderPanel, { attributes: true, childList: true, characterData: true, subtree: true });
+    mirrorRecordState();
+  }
   document.querySelector("[data-review-record-toggle]")?.addEventListener("click", (event) => {
     const requestId = event.currentTarget.dataset.reviewRequest;
     if (state.videoReviewRecording?.requestId === requestId) stopCoachReviewRecording();
