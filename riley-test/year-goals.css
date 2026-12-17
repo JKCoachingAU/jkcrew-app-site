@@ -198,3 +198,16 @@ html[data-theme="light"] .year-goal-tick { border-color: rgba(0,0,0,0.3); }
 .year-goals-ratings-row > span:nth-child(2), .year-goals-ratings-row > span:nth-child(3) { text-align: center; font: 900 1rem var(--display); }
 .year-goals-ratings-row.is-gap { background: rgba(255,177,74,0.12); }
 .year-goals-ratings-row input { width: 56px; min-height: 34px; padding: 4px; text-align: center; }
+
+/* Simple mode for younger riders: bigger, calmer, fewer things on screen */
+.year-goals-wizard.is-simple h2 { font-size: clamp(1.5rem, 6vw, 2rem); }
+.year-goals-wizard.is-simple .year-goals-brief p, .year-goals-wizard.is-simple p { font-size: 1rem; }
+.year-goals-wizard.is-simple .year-goals-example em { font-size: 0.95rem; }
+.year-goals-wizard.is-simple input { min-height: 50px; font-size: 1.05rem; }
+.year-goals-wizard.is-simple .field label { font-size: 0.7rem; }
+.year-goals-wizard.is-simple .year-goals-steps li::before { width: 34px; height: 34px; font-size: 1rem; }
+.year-goals-wizard.is-simple .year-goals-wizard-actions .primary-btn { min-height: 52px; font-size: 0.9rem; }
+.year-goals-private .auth-text-btn { padding: 0 0 0 4px; font-size: 0.62rem; }
+.year-goals-confirm.is-simple h2 { font-size: 2rem; }
+.year-goals-confirm.is-simple p { font-size: 1.05rem; }
+.year-goals-confirm.is-simple .year-goals-confirm-actions button { min-height: 52px; }

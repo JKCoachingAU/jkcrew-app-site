@@ -49,6 +49,12 @@
       missing: 'Add at least one goal you can start this week.',
     },
   };
+  // Younger riders: three short steps, one goal each, plain words, no extras.
+  const SIMPLE = {
+    '12m': { step: 'Step 1 of 3', title: 'My big goal this year', why: 'Pick one thing you really want to do on your bike by the end of the year. It can be big. That’s the point.', examples: ['Drop in on the big quarter by myself', 'Do a 180 on the box'], titleLabel: () => 'This year I want to', placeholder: () => 'Drop in on the big quarter by myself', detailLabel: 'Why I want it', detailHint: 'One line is plenty.', missing: 'Write your big goal first. A few words is enough.' },
+    '6m': { step: 'Step 2 of 3', title: 'Halfway there', why: 'What would show you’re on the way by the middle of the year? Something a bit smaller than the big goal.', examples: ['Drop in on the mini ramp 5 times in a row', 'Ride the whole park without putting a foot down'], titleLabel: () => 'By the middle of the year I will', placeholder: () => 'Drop in on the mini ramp 5 times in a row', detailLabel: '', detailHint: '', missing: 'Write your halfway goal first. A few words is enough.' },
+    '3m': { step: 'Step 3 of 3', title: 'This term', why: 'Little goals you can start at your next session. Tick them off as you go.', examples: ['Ride 2 sessions every week', 'Pump the whole mini ramp'], lead: 'This term I will', titleLabel: index => `Goal ${index + 1}${index ? ' (optional)' : ''}`, placeholder: index => ['Ride 2 sessions every week', 'Pump the whole mini ramp'][index] || '', detailLabel: '', detailHint: '', missing: 'Add one goal you can start at your next session.' },
+  };
   const EXTRA_FIELDS = {
     '12m': ['dream', 'minimum', 'process', 'obstacle', 'plan', 'event_id'],
     '6m': ['process', 'obstacle', 'plan', 'event_id'],
@@ -89,6 +95,9 @@
   const writeSeen = (userId, seen) => { try { localStorage.setItem(seenKey(userId), JSON.stringify(seen)); } catch (_) {} };
   const hasExtras = goal => Boolean(goal.dream || goal.minimum || goal.process || goal.obstacle || goal.plan || goal.event_id);
   const ratingsDone = data => Object.keys(data?.ratings?.self || {}).length > 0;
+  // Simple mode: set by the coach's rider level or age, and the rider can switch either way.
+  const isSimple = () => { const seen = readSeen(store.userId); return typeof seen.simple === 'boolean' ? seen.simple : Boolean(store.data?.simple); };
+  const setSimple = value => writeSeen(store.userId, { ...readSeen(store.userId), simple: value });
 
   function celebrate({ eyebrow = 'Goal achieved', title = '', line = '', points = 0, button = 'Keep going' } = {}) {
     const layer = document.createElement('div');
@@ -184,7 +193,7 @@
     const lateStep = late.length ? HORIZONS.findIndex(horizon => late.some(goal => goal.horizon === horizon.key)) + 2 : 2;
     const comp = nextComp(goals);
     const seen = readSeen(store.userId);
-    const extrasPrompt = !ratingsDone(store.data) && !goals.some(hasExtras) && !seen.extrasDismissed;
+    const extrasPrompt = !isSimple() && !ratingsDone(store.data) && !goals.some(hasExtras) && !seen.extrasDismissed;
     element.innerHTML = `<section class="year-goals-card" aria-label="My ${YEAR} goals">
       <header><div><div class="eyebrow">Private · you and ${esc(coachName)}</div><h2>My <span>${YEAR}</span> goals</h2></div>
         <div class="year-goals-count"><strong>${done.length}</strong><small>of ${goals.length} done</small></div></header>
@@ -225,7 +234,7 @@
     const { client, coachName, notify } = mount;
     const big = goal.horizon === '12m' && (goal.dream || goal.minimum);
     const dialog = document.createElement('dialog');
-    dialog.className = 'year-goals-confirm';
+    dialog.className = `year-goals-confirm ${isSimple() ? 'is-simple' : ''}`;
     dialog.innerHTML = `<div class="eyebrow">Be honest. This one’s for you.</div><h2>Did you do it?</h2><p>${esc(goal.title)}</p>
       ${big ? `<div class="year-goals-levels" role="radiogroup" aria-label="Which level did you reach?">
         ${goal.dream ? `<label><input type="radio" name="level" value="dream"><span><b>Dream</b>${esc(goal.dream)}</span></label>` : ''}
@@ -234,12 +243,11 @@
       </div>` : ''}
       <div class="year-goals-proof"><span class="year-goals-proof-label">Proof for ${esc(coachName)}</span>
         <div class="year-goals-proof-options">
-          <button class="secondary-btn compact-btn" type="button" data-proof="clip">Pick a clip</button>
-          <button class="secondary-btn compact-btn" type="button" data-proof="sessions">My session count</button>
-          <button class="secondary-btn compact-btn" type="button" data-proof="note">Write a note</button>
+          <button class="secondary-btn compact-btn" type="button" data-proof="clip">${isSimple() ? 'Add a clip' : 'Pick a clip'}</button>
+          ${isSimple() ? '' : '<button class="secondary-btn compact-btn" type="button" data-proof="sessions">My session count</button><button class="secondary-btn compact-btn" type="button" data-proof="note">Write a note</button>'}
         </div>
         <div class="year-goals-proof-detail" hidden></div>
-        <small class="year-goals-proof-chosen">No proof yet. ${esc(coachName)} can still confirm it.</small>
+        <small class="year-goals-proof-chosen">${isSimple() ? `Got a video of it? Add it so ${esc(coachName)} can see. No video is okay too.` : `No proof yet. ${esc(coachName)} can still confirm it.`}</small>
       </div>
       <div class="year-goals-confirm-actions"><button class="secondary-btn" type="button" value="no">Not yet</button><button class="primary-btn" type="button" value="yes">Yes, I did it</button></div>`;
     const proof = { kind: 'none', requestId: null, note: '' };
@@ -322,10 +330,15 @@
       }
     }
     const LAST = 5;
+    let simple = isSimple();
+    const order = () => (simple ? [0, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5]);
+    const briefFor = key => (simple ? SIMPLE[key] : BRIEFS[key]);
     let step = firstTime ? 0 : Math.max(1, Math.min(LAST, startStep || 2));
+    if (simple && step === 1) step = 2;
+    if (simple) for (const horizon of HORIZONS) { if (horizon.key === '3m' && draft['3m'].length > 2 && draft['3m'].every(entry => !entry.title)) draft['3m'] = draft['3m'].slice(0, 2); }
     let finished = false, saving = false, saveFailed = false;
     const dialog = document.createElement('dialog');
-    dialog.className = `year-goals-wizard ${forced ? 'is-forced' : ''}`;
+    dialog.className = `year-goals-wizard ${forced ? 'is-forced' : ''} ${simple ? 'is-simple' : ''}`;
     dialog.setAttribute('aria-label', `${YEAR} goals`);
     dialog.tabIndex = -1;
 
@@ -361,12 +374,18 @@
       </details>`;
     };
     const stepHtml = () => {
+      if (step === 0 && simple) {
+        return `<div class="eyebrow">${YEAR} goals</div><h2>What do you want to do on your bike in <span>${YEAR}</span>?</h2>
+          <p>Three quick questions. Then your goals sit on your home page and you tick them off when you do them.</p>
+          <ol class="year-goals-steps"><li><strong>Big goal</strong><span>For the whole year</span></li><li><strong>Halfway</strong><span>By the middle of the year</span></li><li><strong>This term</strong><span>What you start now</span></li></ol>
+          <p class="year-goals-private">Only you and ${esc(coachName)} can see them. <button class="auth-text-btn" type="button" data-wizard-mode="full">Show me more options</button></p>`;
+      }
       if (step === 0) {
         return `<div class="eyebrow">${YEAR} goals</div><h2>Let’s set your <span>${YEAR}</span> goals</h2>
           <p>Riders who know what they’re chasing progress faster. A goal gives every session a reason.</p>
           <ol class="year-goals-steps"><li><strong>Rate yourself</strong><span>Where you are now</span></li><li><strong>12 months</strong><span>Your big goal</span></li><li><strong>6 months</strong><span>The halfway mark</span></li><li><strong>3 months</strong><span>What you start now</span></li></ol>
           <p>About five minutes. They save to your home page so you can tick them off all year.</p>
-          <p class="year-goals-private">Only you and ${esc(coachName)} can see your goals.</p>`;
+          <p class="year-goals-private">Only you and ${esc(coachName)} can see your goals. <button class="auth-text-btn" type="button" data-wizard-mode="simple">Keep it simple</button></p>`;
       }
       if (step === 1) {
         const low = lowest();
@@ -379,39 +398,41 @@
         return `<div class="eyebrow">Last look</div><h2>${firstTime ? 'Lock them in' : 'Your goals'}</h2>
           <p>Read them out loud. If they make you want to go ride, they’re right.</p>${reviewHtml()}`;
       }
-      const horizon = HORIZONS[step - 2], key = horizon.key, brief = BRIEFS[key];
-      const bigGoals = key === '12m' ? [] : draft['12m'].map(entry => entry.title.trim()).filter(Boolean);
-      const low = key === '12m' ? lowest() : [];
+      const horizon = HORIZONS[step - 2], key = horizon.key, brief = briefFor(key);
+      const bigGoals = key === '12m' || simple ? [] : draft['12m'].map(entry => entry.title.trim()).filter(Boolean);
+      const low = key === '12m' && !simple ? lowest() : [];
+      const maxEntries = simple ? (key === '3m' ? 2 : 1) : horizon.max;
       const fields = draft[key].map((entry, index) => `<div class="year-goals-entry">
           <div class="field"><label for="yg-${key}-${index}">${esc(brief.titleLabel(index))}</label>
             <div class="year-goals-entry-row"><input id="yg-${key}-${index}" data-goal-field="${key}:${index}:title" maxlength="140" value="${esc(entry.title)}" placeholder="${esc(brief.placeholder(index))}" autocomplete="off" enterkeyhint="next">
             ${draft[key].length > 1 ? `<button class="year-goals-remove" type="button" data-goal-remove="${key}:${index}" aria-label="Remove ${esc(brief.titleLabel(index))}">✕</button>` : ''}</div></div>
           ${brief.detailLabel ? `<div class="field"><label for="yg-${key}-${index}-d">${esc(brief.detailLabel)}</label><input id="yg-${key}-${index}-d" data-goal-field="${key}:${index}:detail" maxlength="280" value="${esc(entry.detail)}" placeholder="${esc(brief.detailHint)}" autocomplete="off" enterkeyhint="next"></div>` : ''}
-          ${extrasHtml(key, index, entry)}
+          ${simple ? '' : extrasHtml(key, index, entry)}
         </div>`).join('');
       return `<div class="eyebrow">${esc(brief.step)}</div><h2>${esc(brief.title)}</h2>
-        <div class="year-goals-brief"><strong>Why this matters</strong><p>${esc(brief.why())}</p>
+        <div class="year-goals-brief"><strong>Why this matters</strong><p>${esc(typeof brief.why === 'function' ? brief.why() : brief.why)}</p>
           <div class="year-goals-example"><span>${brief.examples.length > 1 ? 'Examples' : 'Example'}</span>${brief.examples.map(example => `<em>${esc(example)}</em>`).join('')}</div></div>
         ${low.length ? `<div class="year-goals-towards"><span>Your lowest scores</span>${low.map(area => `<strong>${esc(area.label)} · ${draft.ratings[area.key]}/10</strong>`).join('')}</div>` : ''}
         ${bigGoals.length ? `<div class="year-goals-towards"><span>You’re working towards</span>${bigGoals.map(title => `<strong>${esc(title)}</strong>`).join('')}</div>` : ''}
         ${brief.lead ? `<p class="year-goals-label">${esc(brief.lead)}</p>` : ''}
         ${hasDone(key) ? '<p class="year-goals-private">You’ve already ticked one of these off. Add a new one if you want another to chase.</p>' : ''}
         ${fields}
-        ${draft[key].length < horizon.max ? `<button class="secondary-btn compact-btn year-goals-add" type="button" data-goal-add="${key}">+ ${esc(horizon.add)}</button>` : ''}`;
+        ${draft[key].length < maxEntries ? `<button class="secondary-btn compact-btn year-goals-add" type="button" data-goal-add="${key}">+ ${esc(horizon.add)}</button>` : ''}`;
     };
     const paint = (focusSelector = '') => {
       dialog.innerHTML = `<div class="year-goals-wizard-inner">
         ${forced ? '' : '<button class="year-goals-close" type="button" data-wizard-close aria-label="Close">✕</button>'}
-        <div class="year-goals-dots" aria-hidden="true">${Array.from({ length: LAST + 1 }, (_, index) => `<i class="${index <= step ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="year-goals-dots" aria-hidden="true">${order().map(index => `<i class="${index <= step ? 'on' : ''}"></i>`).join('')}</div>
         <div class="year-goals-wizard-body">${stepHtml()}<p class="year-goals-error" role="alert" hidden></p></div>
         <div class="year-goals-wizard-actions">
-          ${step > (firstTime ? 0 : 1) ? '<button class="secondary-btn" type="button" data-wizard-back>Back</button>' : '<span></span>'}
+          ${order().indexOf(step) > (firstTime ? 0 : 1) ? '<button class="secondary-btn" type="button" data-wizard-back>Back</button>' : '<span></span>'}
           <button class="primary-btn" type="button" data-wizard-next>${step === 0 ? 'Let’s go' : step === LAST ? (firstTime ? 'Lock them in' : 'Save goals') : 'Next'}</button>
         </div>
         ${forced && saveFailed ? '<button class="auth-text-btn year-goals-later" type="button" data-wizard-later>Can’t save right now? Finish later</button>' : ''}
       </div>`;
       dialog.querySelector('[data-wizard-close]')?.addEventListener('click', () => { collect(); finished = true; dialog.close(); });
-      dialog.querySelector('[data-wizard-back]')?.addEventListener('click', () => { collect(); step -= 1; paint(); });
+      dialog.querySelector('[data-wizard-back]')?.addEventListener('click', () => { collect(); step = order()[order().indexOf(step) - 1]; paint(); });
+      dialog.querySelector('[data-wizard-mode]')?.addEventListener('click', event => { simple = event.currentTarget.dataset.wizardMode === 'simple'; setSimple(simple); dialog.classList.toggle('is-simple', simple); paint(); });
       dialog.querySelector('[data-wizard-next]').addEventListener('click', next);
       dialog.querySelector('[data-wizard-later]')?.addEventListener('click', () => { collect(); finished = true; store.deferred = true; dialog.close(); });
       dialog.querySelector('[data-goal-add]')?.addEventListener('click', event => {
@@ -455,12 +476,12 @@
       if (step >= 2 && step <= 4) {
         const key = HORIZONS[step - 2].key;
         const titles = draft[key].map(entry => entry.title.trim());
-        if (!titles.some(Boolean) && !hasDone(key)) return fail(BRIEFS[key].missing);
+        if (!titles.some(Boolean) && !hasDone(key)) return fail(briefFor(key).missing);
         if (titles.some(title => title && title.length < 3)) return fail('Make each goal at least a few letters long.');
       }
-      if (step < LAST) { step += 1; paint(); return; }
+      if (step < LAST) { step = order()[order().indexOf(step) + 1]; paint(); return; }
       const missing = HORIZONS.find(horizon => !draft[horizon.key].some(entry => entry.title.trim()) && !hasDone(horizon.key));
-      if (missing) { step = HORIZONS.indexOf(missing) + 2; paint(); return fail(BRIEFS[missing.key].missing); }
+      if (missing) { step = HORIZONS.indexOf(missing) + 2; paint(); return fail(briefFor(missing.key).missing); }
       const button = dialog.querySelector('[data-wizard-next]');
       saving = true; button.disabled = true; button.textContent = 'Saving…';
       const payload = HORIZONS.flatMap(horizon => draft[horizon.key].filter(entry => entry.title.trim())
