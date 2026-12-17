@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.221";
+const RELEASE_VERSION = "2.14.222";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -17173,11 +17173,18 @@ async function renderCrew() {
   const teamLevels = new Map((teamsResult.data || []).map((team) => [team.id, team.rider_levels]));
   if (accessResult.error) throw accessResult.error;
   const accessById = new Map((accessResult.data || []).map(row => [row.athlete_id, row]));
-  const [commandData, liveActivity] = roster.length ? await Promise.all([
-    getCoachCommandData(roster),
+  // The Riders tab only needs each rider's coach status. Loading the whole Coach HQ
+  // data set here (weekly lists, runs, battles…) made this tab wait several seconds.
+  const [statusRows, liveActivity] = roster.length ? await Promise.all([
+    (async () => {
+      const coachIds = await getCoachTeamScopeIds();
+      const { data, error: statusError } = await client.from("athlete_coach_status").select("*").in("coach_id", coachIds).in("athlete_id", roster.map((athlete) => athlete.id)).order("updated_at", { ascending: false }).order("coach_id");
+      if (statusError) console.warn("Rider statuses unavailable", statusError);
+      return (data || []).filter((row, index, rows) => rows.findIndex((other) => other.athlete_id === row.athlete_id) === index);
+    })(),
     getCoachLiveActivity(roster),
-  ]) : [{ statuses: [] }, []];
-  const statuses = statusByAthlete(commandData.statuses);
+  ]) : [[], []];
+  const statuses = statusByAthlete(statusRows);
   const linkedIds = new Set(roster.map((athlete) => athlete.id));
   const available = (allAthletes || []).filter((athlete) => !linkedIds.has(athlete.id));
   const groupsHtml = coachGroups.map(([groupId, label]) => {
