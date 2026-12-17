@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.211";
+const RELEASE_VERSION = "2.14.231";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -129,10 +129,11 @@ const state = {
   boardLeaderboardView: "weekly",
   boardRenderVersion: 0,
   boardRankingsRenderVersion: 0,
+  leaderboardVersion: 0,
   boardUciSearch: "",
   boardUciLimit: 50,
   leaderboardFallbackNotified: false,
-  videoReviewStatus: "all",
+  videoReviewStatus: "new",
   videoReviewRider: "all",
   videoReviewSearch: "",
   videoReviewSearchTimer: null,
@@ -327,10 +328,11 @@ async function renderRiderRecoveryHome() {
   state.recoveryMount?.destroy();
   state.recoveryMount = null;
   const host = document.querySelector("#view");
-  host.innerHTML = '<section id="rider-recovery-home" data-recovery-scope aria-label="Your recovery"></section>';
+  host.innerHTML = '<div data-year-goals-home></div><section id="rider-recovery-home" data-recovery-scope aria-label="Your recovery"></section>';
   const element = host.querySelector("#rider-recovery-home");
   element.dataset.recoveryEpisode = state.riderAccess?.recovery_episode_id || "";
   const isCurrent = () => state.user?.id === userId && state.sessionSetupVersion === setupVersion && riderRecoveryActive() && element.isConnected;
+  window.JKCYearGoals?.mountRider({ element: host.querySelector("[data-year-goals-home]"), client, userId, coachName: typeof coachName === "function" ? coachName() : "your coach", isCurrent, notify: typeof notify === "function" ? notify : undefined });
   if (!window.JKCRecovery) throw new Error("Recovery could not load. Please retry.");
   const mounted = await window.JKCRecovery.mountAthlete({
     element, client, userId, athleteId: userId, displayName: state.profile.display_name, isCurrent,
@@ -391,6 +393,43 @@ async function renderRestrictedRiderHome() {
   if (summary && own) summary.textContent = `${Number(own.weekly_points || 0)} points this week`;
 }
 
+const DEFAULT_RIDER_LEVELS = ["Elite", "Advanced", "Junior", "Development"];
+
+function riderLevelsForTeam(teamLevels, teamId) {
+  const levels = teamLevels?.get(teamId);
+  return Array.isArray(levels) && levels.length ? levels : DEFAULT_RIDER_LEVELS;
+}
+
+function riderLevelSelectHtml(athlete, levels = DEFAULT_RIDER_LEVELS) {
+  const current = athlete.riderLevel || "";
+  const index = levels.indexOf(current);
+  const options = [...levels, ...(current && index < 0 ? [current] : [])]
+    .map((level) => `<option value="${escapeHtml(level)}"${level === current ? " selected" : ""}>${escapeHtml(level)}</option>`).join("");
+  return `<select class="rider-level-select" data-rider-level="${escapeHtml(athlete.id)}" data-level-tone="${current ? (index < 0 ? "x" : index % 6) : ""}" aria-label="Level for ${escapeHtml(athlete.display_name)}" title="Rider level"><option value=""${current ? "" : " selected"}>Level</option>${options}</select>`;
+}
+
+async function saveRiderLevel(event) {
+  const select = event.currentTarget;
+  const athleteId = select.dataset.riderLevel;
+  const level = select.value || null;
+  const previous = select.dataset.previous ?? "";
+  select.disabled = true;
+  const { error } = await client.from("coach_athletes").update({ rider_level: level }).eq("coach_id", state.user.id).eq("athlete_id", athleteId);
+  select.disabled = false;
+  if (error) {
+    select.value = previous;
+    return notify(messageFrom(error, "Level could not be saved."), "error");
+  }
+  document.querySelectorAll(`[data-rider-level="${CSS.escape(athleteId)}"]`).forEach((other) => {
+    if (other.value !== select.value) other.value = select.value;
+    const levels = [...other.options].map((option) => option.value).filter(Boolean);
+    const index = levels.indexOf(other.value);
+    other.dataset.levelTone = other.value ? (index < 0 ? "x" : String(index % 6)) : "";
+    other.dataset.previous = other.value;
+  });
+  cacheClear("roster");
+}
+
 function riderAccessToggleHtml(athlete, access = {}) {
   const disabled = access.features_disabled === true;
   return `<button class="rider-access-toggle ${disabled ? "is-disabled" : ""}" type="button" data-rider-access-toggle="${escapeHtml(athlete.id)}" data-disable-rider="${!disabled}" aria-label="${disabled ? "Enable" : "Disable"} features for ${escapeHtml(athlete.display_name)}" title="${disabled ? "Restore feature access" : "Keep dashboard access; disable other features"}">${disabled ? "Enable" : "Disable"}</button>`;
@@ -426,6 +465,10 @@ async function toggleRiderFeatureAccess(event) {
         row?.querySelector(".student-chip span")?.append(label);
       }
     });
+    cacheClear("leaderboard:");
+    cacheClear("leaderboard-home:");
+    state.leaderboardVersion = (state.leaderboardVersion || 0) + 1;
+    invalidateLeaderboardUciLinks();
     notify(disable ? "Features disabled. This rider can still view their dashboard." : "Feature access restored.");
   } catch (error) {
     restores.forEach(restore => restore());
@@ -586,8 +629,36 @@ const parsePbSeconds = (value = "") => {
   if (!match) return NaN;
   return (Number(match[1]) * 60) + Number(match[2]);
 };
+const DEFAULT_TEAM_TIMEZONE = "Australia/Brisbane";
+// Days and weeks follow the signed-in person's team clock (Brisbane unless the team chose another).
+const teamTimeZone = () => state.teamSettings?.timezone || DEFAULT_TEAM_TIMEZONE;
+const coachName = () => String(state.teamSettings?.coach_name || "Coach JK").replace(/[<>&"'`]/g, "").trim() || "your coach";
+// The crew badge beside UCI riders: the JKC logo for Coach JK's crew, the team name for others.
+const teamMarkHtml = (noun) => {
+  const label = teamLabel();
+  const logo = label === "JKC" ? '<img src="icons/jkc-logo.png?v=2.11.77" width="22" height="22" alt="">' : "";
+  return `<span class="uci-jkc-mark" title="${label} ${noun}" aria-label="${label} ${noun}">${logo}${label}</span>`;
+};
+// Short team label for rankings: "JKC" for Coach JK's own crew, otherwise the team's name.
+const teamLabel = () => String(state.teamSettings?.ranking_label || "JKC").replace(/[<>&"'`]/g, "").trim() || "Team";
+const zoneOffsetMinutes = (timeZone, date) => {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    .formatToParts(date).reduce((all, part) => ({ ...all, [part.type]: part.value }), {});
+  const asUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour) % 24, Number(parts.minute), Number(parts.second));
+  return Math.round((asUtc - date.getTime()) / 60000);
+};
+// The instant a team-local calendar date begins, as an ISO string with its UTC offset.
+const teamMidnightIso = (dateString, timeZone = teamTimeZone()) => {
+  const [year, month, day] = String(dateString).split("-").map(Number);
+  const guess = Date.UTC(year, month - 1, day);
+  let offset = zoneOffsetMinutes(timeZone, new Date(guess));
+  offset = zoneOffsetMinutes(timeZone, new Date(guess - offset * 60000));
+  const sign = offset < 0 ? "-" : "+";
+  const abs = Math.abs(offset);
+  return `${dateString}T00:00:00${sign}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")}`;
+};
 const brisbaneDateParts = (date = new Date()) => new Intl.DateTimeFormat("en-AU", {
-  timeZone: "Australia/Brisbane",
+  timeZone: teamTimeZone(),
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
@@ -610,9 +681,9 @@ const shiftDateString = (dateString, days) => {
   return date.toISOString().slice(0, 10);
 };
 const nextWeekStartDate = () => shiftDateString(weekStartDate(), 7);
-const weekStartIso = () => `${weekStartDate()}T00:00:00+10:00`;
+const weekStartIso = () => teamMidnightIso(weekStartDate());
 const weekEndDate = () => new Date(new Date(weekStartIso()).getTime() + (6 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
-const weekLabel = () => new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", timeZone: "Australia/Brisbane" }).format(new Date(`${weekStartDate()}T00:00:00+10:00`));
+const weekLabel = () => new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${weekStartDate()}T00:00:00Z`));
 const messageFrom = (error, fallback = "Something went wrong. Please try again.") => {
   if (!error) return fallback;
   if (typeof error === "string") {
@@ -1737,6 +1808,45 @@ function renderBootRecovery(message = "The app could not finish loading.") {
   });
 }
 
+function readCachedTeamSettings(userId) {
+  try {
+    const cached = JSON.parse(localStorage.getItem(`jkcrew-team-settings:${userId}`) || "null");
+    return cached && typeof cached.timezone === "string" ? cached : null;
+  } catch { return null; }
+}
+
+function validTimeZone(timeZone) {
+  try { new Intl.DateTimeFormat("en-AU", { timeZone }); return true; } catch { return false; }
+}
+
+async function loadTeamSettings(userId) {
+  const apply = (settings) => {
+    if (state.user?.id !== userId || !settings) return;
+    state.teamSettings = {
+      timezone: validTimeZone(settings.timezone) ? settings.timezone : "Australia/Brisbane",
+      coach_name: String(settings.coach_name || "").slice(0, 60),
+      ranking_label: String(settings.ranking_label || "").slice(0, 40),
+      country_code: String(settings.country_code || ""),
+      group_labels: settings.group_labels && typeof settings.group_labels === "object" ? settings.group_labels : {},
+      custom_groups: Array.isArray(settings.custom_groups) ? settings.custom_groups : [],
+    };
+    try { applyTeamGroupLabels(state.teamSettings.group_labels, state.teamSettings.custom_groups); } catch (error) { console.warn("Group names unavailable", error); }
+  };
+  const cached = readCachedTeamSettings(userId);
+  if (cached) apply(cached);
+  const request = (async () => {
+    const { data, error } = await withTimeout(client.rpc("get_my_team_settings"), "Team settings", 8000);
+    if (error || !data || typeof data !== "object" || Array.isArray(data) || typeof data.timezone !== "string") return;
+    if (state.user?.id !== userId) return;
+    const changedZone = cached && cached.timezone !== data.timezone;
+    apply(data);
+    try { localStorage.setItem(`jkcrew-team-settings:${userId}`, JSON.stringify({ timezone: data.timezone, coach_name: data.coach_name, country_code: data.country_code, ranking_label: data.ranking_label, group_labels: data.group_labels, custom_groups: data.custom_groups })); } catch {}
+    if (changedZone && state.sessionReadyUserId === userId) void navigate(state.view);
+  })().catch((error) => console.warn("Team settings unavailable; using Brisbane time", error));
+  // First launch waits for the team clock so the first week shown is the right one.
+  if (!cached) await request;
+}
+
 async function handleSession(session) {
   const setupVersion = state.sessionSetupVersion = (state.sessionSetupVersion || 0) + 1;
   state.trainingViewGesture?.cancel?.();
@@ -1789,6 +1899,8 @@ async function handleSession(session) {
       privateToast.textContent = "";
       privateToast.className = "toast";
     }
+    state.teamSettings = null;
+    try { applyTeamGroupLabels({}); } catch {}
     state.coachAccountAccess = null;
     state.coachAccessCheckedAt = 0;
     state.coachAccessRequest = null;
@@ -1862,11 +1974,13 @@ async function handleSession(session) {
     }
     await refreshRiderFeatureAccess({ force: true, enforce: false });
     if (!isCurrent()) return;
+    await loadTeamSettings(nextUserId);
+    if (!isCurrent()) return;
     recordMyAppOpen();
     applyTheme(data.app_theme);
     const pushView = new URL(window.location.href).searchParams.get("push");
     state.recoveryOpenCheckin = riderRecoveryActive() && new URL(window.location.href).searchParams.get("checkin") === "today";
-    const allowedPushViews = new Set(["home", "coaching", "board", "challenges", "contests", "uciSchedule", "command", "videoReviews", "parentWeek", "parentCoaching", "parentCalendar", "parentMore"]);
+    const allowedPushViews = new Set(["home", "coaching", "board", "challenges", "contests", "uciSchedule", "command", "videoReviews", "parentWeek", "parentCoaching", "parentCalendar", "parentMore", ...(data.is_platform_owner ? ["teams"] : [])]);
     state.view = allowedPushViews.has(pushView) ? pushView : (isCoachRole(data.role) ? "command" : "home");
     if (riderRecoveryActive() || riderFeaturesDisabled() || riderFeatureAccessUnknown()) state.view = "home";
     if (pushView) {
@@ -2010,21 +2124,54 @@ function startCoachApprovalWatch() {
   }, 30000);
 }
 
+function authFeaturesMarkup() {
+  return `<div class="auth-features">
+          <article class="auth-feature-la28">
+            <span class="auth-feature-kicker">Road to LA28</span>
+            <strong>Your Olympic pathway, tracked.</strong>
+            <p>Live UCI world ranking and points, the qualification event calendar, and a countdown to the LA28 Games.</p>
+          </article>
+          <ul class="auth-feature-list">
+            <li><strong>Weekly trick plans</strong><span>Lists and lines set by your coach</span></li>
+            <li><strong>Session tracking</strong><span>Every landed trick and attempt logged</span></li>
+            <li><strong>Private video reviews</strong><span>Clip in, voice and drawn feedback back</span></li>
+            <li><strong>Contest run builder</strong><span>Map your run on a photo of the park</span></li>
+            <li><strong>Battles and challenges</strong><span>Points, rankings and weekly targets</span></li>
+            <li><strong>Recovery mode</strong><span>Injury check-ins with your coach</span></li>
+          </ul>
+        </div>`;
+}
+
 function authHeroMarkup() {
   return `<section class="auth-hero">
         <div class="auth-logo-stack">
-          <div class="auth-logo-lockup wordmark-lockup"><img src="icons/jkcoaching-wordmark.png?v=2.11.77" alt="JKCoaching logo"></div>
+          <div class="auth-logo-lockup wordmark-lockup"><img src="icons/jkcoaching-wordmark.png?v=2.11.77" alt="JKCoaching"></div>
+          <p class="auth-fine-print">Elite freestyle BMX coaching software</p>
         </div>
         <div class="hero-copy">
-          <div class="eyebrow">JKCREW coaching academy</div>
           <h1>Crafting <em>talent,</em><br> shaping futures.</h1>
-          <p>Weekly trick plans, attempt tracking, private progress history, and coach feedback built for serious BMX progression.</p>
         </div>
-        <div class="feature-strip"><span>Weekly plans</span><span>Private progress</span><span>Coach feedback</span><span>Future focused</span></div>
+        ${authFeaturesMarkup()}
       </section>`;
 }
 
+// An invite link (?invite=CODE&as=athlete|parent|coach|assistant_coach) opens sign-up with the code filled in.
+function readInviteLink() {
+  try {
+    const url = new URL(window.location.href);
+    const code = String(url.searchParams.get("invite") || "").trim().toUpperCase();
+    const role = String(url.searchParams.get("as") || "athlete");
+    if (!/^[0-9A-F]{32}$/.test(code) || !["athlete", "parent", "coach", "assistant_coach"].includes(role)) return null;
+    return { code, role };
+  } catch { return null; }
+}
+
 function renderAuth(mode = "login", message = "") {
+  const pendingInvite = readInviteLink();
+  if (pendingInvite && !state.inviteLinkOpened && mode === "login" && (!message || message === "Checking JKCREW connection...")) {
+    state.inviteLinkOpened = true;
+    mode = "signup";
+  }
   state.passwordRecoveryActive = false;
   cancelScreenLoading();
   app.innerHTML = `
@@ -2049,13 +2196,13 @@ function renderAuth(mode = "login", message = "") {
               <select id="role" name="role"><option value="athlete">Rider</option><option value="parent">Parent viewer</option><option value="coach">Coach</option></select>
             </div>
             <div class="coach-signup-fields hidden" id="coach-signup-fields" hidden>
-              <div class="field" id="coach-country-field"><label for="coach-country">Coach country</label><select id="coach-country" name="countryCode"><option value="">Choose country</option>${mode === "signup" ? countryOptionsHtml() : ""}</select></div>
+              <div class="field" id="coach-country-field"><label for="coach-country">Team time zone</label><select id="coach-country" name="countryCode"><option value="">Choose time zone</option>${mode === "signup" ? teamTimeZoneOptionsHtml() : ""}</select><small class="field-hint">Your team’s days, weekly lists and weekly reset run on this clock.</small></div>
               <div class="field"><label for="coach-team-role">Team role</label><select id="coach-team-role" name="teamRole"><option value="head_coach">Head coach — create a team</option><option value="coach">Coach — join with an invite</option><option value="assistant_coach">Assistant coach — join with an invite</option></select></div>
-              <div class="field" id="coach-team-name-field"><label for="coach-team-name">Team name</label><input id="coach-team-name" name="teamName" maxlength="80" placeholder="Your coaching team"></div>
+              <div class="field" id="coach-team-name-field"><label for="coach-team-name">Team name</label><input id="coach-team-name" name="teamName" maxlength="80" placeholder="Team GB Cycling"></div>
               <div class="field hidden" id="coach-invite-field" hidden><label for="coach-invite-code">Team invite code</label><input id="coach-invite-code" name="inviteCode" maxlength="100" autocomplete="off" autocapitalize="characters" placeholder="Code from your head coach"></div>
-              <p class="form-note">All coach accounts need platform-owner approval before app access. Your country does not join you to a team.</p>
+              <p class="form-note">All coach accounts need platform-owner approval before app access.</p>
             </div>
-            <div class="field ${mode === "signup" ? "" : "hidden"}" id="member-team-code-field"><label for="member-team-code">Team invite code <small>(optional)</small></label><input id="member-team-code" name="registrationInviteCode" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code from your coach"><small class="field-hint">Paste all 32 characters from your coach’s code for your account type.</small></div>
+            <div class="field ${mode === "signup" ? "" : "hidden"}" id="member-team-code-field"><label for="member-team-code">Team invite code</label><input id="member-team-code" name="registrationInviteCode" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code from your coach"><small class="field-hint">Open the invite link your coach sent, or paste all 32 characters of their code.</small></div>
             <div class="field">
               <label for="email">Email</label>
               <input id="email" name="email" type="email" inputmode="email" autocapitalize="none" spellcheck="false" enterkeyhint="next" required autocomplete="email" placeholder="you@example.com">
@@ -2071,6 +2218,8 @@ function renderAuth(mode = "login", message = "") {
         </div>
       </section>
     </div>`;
+  // On phones the sign-in form comes first; the key features follow below it.
+  document.querySelector(".auth-page")?.insertAdjacentHTML("beforeend", `<section class="auth-features-mobile" aria-label="What JKCoaching does">${authFeaturesMarkup()}</section>`);
   document.querySelectorAll("[data-auth-mode]").forEach((button) => button.addEventListener("click", () => renderAuth(button.dataset.authMode)));
   document.querySelector("#auth-form").addEventListener("submit", (event) => handleAuth(event, mode));
   const updateCoachSignupFields = () => {
@@ -2084,14 +2233,30 @@ function renderAuth(mode = "login", message = "") {
       const field = document.querySelector(fieldId), input = document.querySelector(inputId);
       field.hidden = !visible; field.classList.toggle("hidden", !visible); input.disabled = !visible; input.required = visible;
     }
+    const zoneLabel = document.querySelector('label[for="coach-country"]');
+    if (zoneLabel) zoneLabel.textContent = headCoach || !coach ? "Team time zone" : "Your time zone";
+    const zoneHint = document.querySelector("#coach-country-field .field-hint");
+    if (zoneHint) zoneHint.textContent = headCoach || !coach ? "Your team’s days, weekly lists and weekly reset run on this clock." : "Your team’s clock is set by your head coach.";
     const memberField = document.querySelector("#member-team-code-field");
     const memberCode = document.querySelector("#member-team-code");
     memberField.hidden = mode !== "signup" || coach;
     memberField.classList.toggle("hidden", memberField.hidden);
     memberCode.disabled = memberField.hidden;
+    memberCode.required = !memberField.hidden;
   };
   document.querySelector("#role")?.addEventListener("change", updateCoachSignupFields);
   document.querySelector("#coach-team-role")?.addEventListener("change", updateCoachSignupFields);
+  if (mode === "signup" && pendingInvite) {
+    const roleSelect = document.querySelector("#role");
+    if (pendingInvite.role === "coach" || pendingInvite.role === "assistant_coach") {
+      roleSelect.value = "coach";
+      document.querySelector("#coach-team-role").value = pendingInvite.role;
+      document.querySelector("#coach-invite-code").value = pendingInvite.code;
+    } else {
+      roleSelect.value = pendingInvite.role;
+      document.querySelector("#member-team-code").value = pendingInvite.code;
+    }
+  }
   updateCoachSignupFields();
   document.querySelector("#forgot-password")?.addEventListener("click", () => renderForgotPassword("", document.querySelector("#email")?.value || ""));
 }
@@ -2380,10 +2545,11 @@ async function handleAuth(event, mode) {
       showAuthFormMessage(authForm, "Please add a display name.");
       return;
     }
-    if (role === "coach" && (!countryCode || !countryName)) return showAuthFormMessage(authForm, "Choose your coach country.");
+    if (role === "coach" && (!countryCode || !countryName)) return showAuthFormMessage(authForm, "Choose your team’s time zone.");
     if (role === "coach" && !["head_coach", "coach", "assistant_coach"].includes(teamRole)) return showAuthFormMessage(authForm, "Choose your team role.");
     if (role === "coach" && teamRole === "head_coach" && !teamName) return showAuthFormMessage(authForm, "Add your team name.");
     if (role === "coach" && teamRole !== "head_coach" && !inviteCode) return showAuthFormMessage(authForm, "Add the invite code from your head coach.");
+    if (role !== "coach" && !inviteCode) return showAuthFormMessage(authForm, "Ask your coach for your team invite link or code. Every rider and parent account joins a team.");
     if (inviteCode && !/^[0-9a-f]{32}$/i.test(inviteCode)) return showAuthFormMessage(authForm, signupInviteMessage(role, teamRole));
     const { data: signupData, error: signupError } = await withTimeout(
       client.functions.invoke("create-jkcrew-account", {
@@ -2425,6 +2591,10 @@ async function handleAuth(event, mode) {
       renderAuth("login", "Account created. Sign in with your new email and password.");
       document.querySelector("#email").value = email;
     }
+    try {
+      const cleanUrl = new URL(window.location.href);
+      if (cleanUrl.searchParams.has("invite")) { cleanUrl.searchParams.delete("invite"); cleanUrl.searchParams.delete("as"); window.history.replaceState({}, "", cleanUrl.href); }
+    } catch {}
     notify(role === "coach" ? "Coach account created. Platform-owner approval is required before app access." : "Welcome to JKCREW. Your account is ready.");
   } catch (error) {
     if (authForm.isConnected === false) return;
@@ -2646,22 +2816,28 @@ async function refreshNotificationCentre({ renderNav = true } = {}) {
     const items = await getAppNotifications();
     if (riderRecoveryActive() || state.user?.id !== userId) return [];
     state.notificationUnread = items.filter((item) => !item.read_at);
-    const count = state.notificationUnread.length;
-    const bell = document.querySelector("#notification-centre-bell");
-    if (bell) {
-      bell.classList.toggle("has-unread", count > 0);
-      bell.querySelector("b").textContent = count ? `${count > 99 ? "99+" : count} new` : "Updates";
-    }
-    document.querySelectorAll(".nav-unread-badge").forEach((badge) => badge.remove());
-    document.querySelectorAll(".nav-btn[data-view]").forEach((button) => {
-      const badge = navNotificationBadge(button.dataset.view);
-      if (badge) button.insertAdjacentHTML("beforeend", badge);
-    });
+    clearCurrentViewNotifications();
+    renderNotificationBadges();
     return items;
   } catch (error) {
     console.warn("Notification centre could not load", error);
     return [];
   }
+}
+
+function renderNotificationBadges() {
+  const count = state.notificationUnread.length;
+  const bell = document.querySelector("#notification-centre-bell");
+  if (bell) {
+    bell.classList.toggle("has-unread", count > 0);
+    const label = bell.querySelector("b");
+    if (label) label.textContent = count ? `${count > 99 ? "99+" : count} new` : "Updates";
+  }
+  document.querySelectorAll(".nav-unread-badge").forEach((badge) => badge.remove());
+  document.querySelectorAll(".nav-btn[data-view]").forEach((button) => {
+    const badge = navNotificationBadge(button.dataset.view);
+    if (badge) button.insertAdjacentHTML("beforeend", badge);
+  });
 }
 
 async function markNotificationRead(id) {
@@ -2670,6 +2846,30 @@ async function markNotificationRead(id) {
     .eq("id", id)
     .eq("recipient_id", state.user.id);
   if (error) throw error;
+}
+
+function clearCurrentViewNotifications() {
+  if (state.profile?.role !== "athlete" || !state.user?.id || riderRecoveryActive()) return;
+  const primary = notificationPrimaryView(state.view);
+  const items = state.notificationUnread.filter((item) => notificationPrimaryView(item.view) === primary);
+  if (!items.length) return;
+  const readAt = new Date().toISOString();
+  items.forEach((item) => { item.read_at = readAt; });
+  const cleared = new Set(items.map((item) => item.id));
+  state.notificationUnread = state.notificationUnread.filter((item) => !cleared.has(item.id));
+  client.from("app_notifications")
+    .update({ read_at: readAt })
+    .eq("recipient_id", state.user.id)
+    .in("id", [...cleared])
+    .is("read_at", null)
+    .then(({ error }) => { if (error) console.warn("Could not clear notifications for view", error); });
+}
+
+function markViewNotificationsRead(view) {
+  if (state.view !== view) return;
+  const before = state.notificationUnread.length;
+  clearCurrentViewNotifications();
+  if (state.notificationUnread.length !== before) renderNotificationBadges();
 }
 
 async function markAllNotificationsRead() {
@@ -2746,7 +2946,7 @@ function whatsNewItems(role = "athlete") {
   ];
   return [
     ["01", "Your Notification Centre", "Battle, coaching, sheet and event updates now stay together under the bell."],
-    ["02", "Private Trick Reviews", "Tap GET HELP on Home to send a short clip and receive Coach JK's video feedback."],
+    ["02", "Private Trick Reviews", ("Tap GET HELP on Home to send a short clip and receive " + coachName() + "'s video feedback.")],
     ["03", "Battles + Challenges", "Battle in two or three teams, with up to six riders per side, and complete weekly targets for points."],
     ["04", "Smarter Sheets", "Cleaner sections, Lines and saved Daily lists for every location."],
     ["05", "Bigger Earned Moments", "Weekly challenge wins and park crowns now get a proper celebration."],
@@ -2961,7 +3161,7 @@ async function mountPushSetupPrompt() {
     <div class="push-setup-icon" aria-hidden="true">🔔</div>
     <div class="push-setup-copy">
       <strong>Turn on JKCREW notifications</strong>
-      <span>Get daily Coach JK hype, trick completion updates, list requests and approval alerts.</span>
+      <span>Get daily ${coachName()} hype, trick completion updates, list requests and approval alerts.</span>
     </div>
     <div class="push-setup-actions">
       <button class="primary-btn" type="button" id="push-setup-enable">${escapeHtml(actionLabel)}</button>
@@ -3010,6 +3210,30 @@ function resetPageExpansions({ expandedNavGroup = "" } = {}) {
     group.open = Boolean(expandedNavGroup && group.dataset.navGroup === expandedNavGroup);
   });
 }
+
+const GB_SQUAD_COPY = false; // tools/build-gb-copy.mjs switches this on for the GB Squad copy only.
+// First sign-in welcome (GB Squad copy): a banner on the first screen, shown until the person taps it away.
+window.showSquadWelcome = !GB_SQUAD_COPY ? null : () => {
+  const userId = state.user?.id;
+  const view = document.querySelector("#view");
+  if (!userId || !view || view.querySelector(".squad-welcome")) return;
+  const key = `jkc-welcome-seen-${userId}`;
+  try { if (localStorage.getItem(key)) return; } catch (_) { return; }
+  const name = String(state.profile?.display_name || "").trim().split(/\s+/)[0] || "";
+  const role = state.profile?.role;
+  const line = isCoachRole(role) ? "Your riders, sessions, trick lists and video reviews all live here."
+    : role === "parent" ? "Your rider's week, progress and events all live here."
+    : "Your trick list, progress and coach feedback all live here.";
+  const banner = document.createElement("section");
+  banner.className = "squad-welcome";
+  banner.setAttribute("role", "status");
+  banner.innerHTML = `<div><div class="eyebrow">Welcome</div><h2>Welcome to the <span>JK Coaching</span> app${name ? `, ${escapeHtml(name)}` : ""}</h2><p>${line}</p></div><button class="primary-btn" type="button">Let’s go</button>`;
+  banner.querySelector("button").addEventListener("click", () => {
+    try { localStorage.setItem(key, new Date().toISOString()); } catch (_) {}
+    banner.remove();
+  });
+  view.prepend(banner);
+};
 
 async function navigate(view, options = {}) {
   const viewerId = state.user?.id;
@@ -3206,10 +3430,12 @@ async function navigate(view, options = {}) {
     if (finishScreenLoading(loadingToken)) document.querySelector("#view")?.removeAttribute("aria-busy");
   }
   if (navigationCompleted && !riderRecoveryActive() && !riderFeaturesDisabled() && !riderFeatureAccessUnknown()) void refreshLiveRunInvites();
+  if (navigationCompleted && state.view === view && !riderFeaturesDisabled() && !riderFeatureAccessUnknown()) markViewNotificationsRead(view);
   if (navigationCompleted && state.startupPromptsPending) {
     state.startupPromptsPending = false;
     mountStartupPrompts();
   }
+  if (navigationCompleted && state.view === view) window.showSquadWelcome?.();
 }
 
 function teardownRealtimeSync() {
@@ -3486,7 +3712,7 @@ function scheduleRealtimeRefresh(reason = "sync") {
 
 async function getLeaderboard({ allowFallback = true, summary = false } = {}) {
   const cacheScope = { userId: state.user?.id || null, generation: state.sessionSetupVersion || 0 };
-  const cacheKey = `leaderboard:weekly:${state.user?.id || "anon"}:${state.profile?.role || "guest"}:${state.profile?.ghost_mode ? "ghost" : "public"}${allowFallback ? "" : ":verified"}${summary ? ":summary" : ""}`;
+  const cacheKey = `leaderboard:${state.leaderboardVersion || 0}:weekly:${state.user?.id || "anon"}:${state.profile?.role || "guest"}:${state.profile?.ghost_mode ? "ghost" : "public"}${allowFallback ? "" : ":verified"}${summary ? ":summary" : ""}`;
   const cached = cacheGet(cacheKey, 7000);
   if (cached) return cached;
   const existingRequest = state.inFlight.get(cacheKey);
@@ -3527,7 +3753,7 @@ async function getLeaderboard({ allowFallback = true, summary = false } = {}) {
 
 async function getAthleteHomeLeaderboard() {
   const cacheScope = { userId: state.user?.id || null, generation: state.sessionSetupVersion || 0 };
-  const cacheKey = `leaderboard-home:weekly:${state.user?.id || "anon"}`;
+  const cacheKey = `leaderboard-home:${state.leaderboardVersion || 0}:weekly:${state.user?.id || "anon"}`;
   const cached = cacheGet(cacheKey, 7000);
   if (cached) return cached;
   const existingRequest = state.inFlight.get(cacheKey);
@@ -3555,20 +3781,29 @@ async function getAthleteHomeLeaderboard() {
 }
 
 async function getLeaderboardFallback(cause) {
-  const { data: profiles, error } = await client
-    .from("profiles")
-    .select("id, display_name, role, avatar_url, avatar, country_code, country_name, daily_pb_seconds, ghost_mode")
-    .eq("role", "athlete")
-    .order("display_name", { ascending: true });
+  const [{ data: profiles, error }, { data: disabledRiders, error: disabledError }] = await Promise.all([
+    client
+      .from("profiles")
+      .select("id, display_name, role, avatar_url, avatar, country_code, country_name, daily_pb_seconds, ghost_mode")
+      .eq("role", "athlete")
+      .order("display_name", { ascending: true }),
+    client.rpc("get_disabled_leaderboard_rider_ids"),
+  ]);
   if (error) {
     console.error("Leaderboard fallback failed", error);
     notify(messageFrom(cause || error), "error");
     return [];
   }
+  if (disabledError) {
+    console.error("Disabled rider status could not be verified for leaderboard fallback", disabledError);
+    notify("Leaderboard is temporarily unavailable while rider access is checked.", "error");
+    return [];
+  }
 
   const isCoach = isCoachRole(state.profile?.role);
+  const disabledIds = new Set((disabledRiders || []).map(row => row.athlete_id).filter(Boolean));
   const rows = (profiles || [])
-    .filter((profile) => !profile.ghost_mode || profile.id === state.user?.id || isCoach)
+    .filter((profile) => !disabledIds.has(profile.id) && (!profile.ghost_mode || profile.id === state.user?.id || isCoach))
     .map((profile, index) => ({
     athlete_id: profile.id,
     display_name: profile.display_name || "Athlete",
@@ -4468,6 +4703,32 @@ function assignmentLocalDate(assignment = {}) {
   return dateForCountryCode(assignment.athlete_country_code || assignment.country_code || state.profile?.country_code || "AU");
 }
 
+// Time zones a team can run on. Each maps to one country so that riders' scoring
+// weeks on the server (which follow the rider's country) use the same clock.
+const TEAM_TIME_ZONE_CITIES = {
+  AU: "Brisbane", NZ: "Auckland", US: "Los Angeles", CA: "Toronto", GB: "London", FR: "Paris", DE: "Berlin",
+  NL: "Amsterdam", BE: "Brussels", ES: "Madrid", IT: "Rome", RU: "Moscow", JP: "Tokyo",
+  BR: "São Paulo", CO: "Bogotá", AR: "Buenos Aires", CL: "Santiago", ZA: "Johannesburg", SG: "Singapore",
+  MY: "Kuala Lumpur", TH: "Bangkok", ID: "Jakarta", PH: "Manila",
+};
+
+function teamTimeZoneOptionsHtml(selectedCode = "") {
+  const zones = countryTimezones;
+  const now = new Date();
+  return Object.entries(TEAM_TIME_ZONE_CITIES)
+    .map(([code, city]) => {
+      const zone = zones[code];
+      const country = countryOptions.find(([optionCode]) => optionCode === code)?.[1] || code;
+      let offset = 0;
+      try { offset = zoneOffsetMinutes(zone, now); } catch {}
+      const hours = offset / 60;
+      const gmt = `GMT${hours >= 0 ? "+" : "−"}${Math.abs(hours) % 1 ? Math.abs(hours).toFixed(1) : Math.abs(hours)}`;
+      return { code, offset, label: `${city} · ${country} (${gmt})` };
+    })
+    .sort((a, b) => a.offset - b.offset || a.label.localeCompare(b.label))
+    .map(({ code, label }) => `<option value="${code}" ${selectedCode === code ? "selected" : ""}>${escapeHtml(label)}</option>`).join("");
+}
+
 function countryOptionsHtml(selectedCode = "") {
   return countryOptions.map(([code, label]) => `<option value="${code}" ${selectedCode === code ? "selected" : ""}>${code ? `${countryFlag(code)} ${label}` : label}</option>`).join("");
 }
@@ -4737,6 +4998,73 @@ const coachGroups = [
   ["elite", "Elite Riders"],
   [injuredGroupId, "Injured Athletes"],
 ];
+const DEFAULT_COACH_GROUP_LABELS = new Map(coachGroups.map(([id, label]) => [id, label]));
+
+// Each team can rename the built-in groups and add its own (ids g_xxxxxxxx).
+function applyTeamGroupLabels(labels = {}, customGroups = []) {
+  const custom = labels && typeof labels === "object" && !Array.isArray(labels) ? labels : {};
+  const clean = (value) => String(value || "").replace(/[<>"&`]/g, "").trim().slice(0, 30);
+  for (let index = coachGroups.length - 1; index >= 0; index -= 1) {
+    if (!DEFAULT_COACH_GROUP_LABELS.has(coachGroups[index][0])) coachGroups.splice(index, 1);
+  }
+  coachGroups.forEach((group) => { group[1] = clean(custom[group[0]]) || DEFAULT_COACH_GROUP_LABELS.get(group[0]); });
+  const added = (Array.isArray(customGroups) ? customGroups : [])
+    .filter((group) => /^g_[a-z0-9]{8}$/.test(String(group?.id || "")) && clean(group?.name))
+    .map((group) => [group.id, clean(group.name)]);
+  const injuredIndex = coachGroups.findIndex(([id]) => id === injuredGroupId);
+  coachGroups.splice(injuredIndex < 0 ? coachGroups.length : injuredIndex, 0, ...added);
+}
+
+const isCustomCoachGroup = (groupId) => /^g_[a-z0-9]{8}$/.test(String(groupId || ""));
+
+function storeTeamGroups(changes) {
+  state.teamSettings = { ...(state.teamSettings || {}), ...changes };
+  applyTeamGroupLabels(state.teamSettings.group_labels, state.teamSettings.custom_groups);
+  try {
+    const key = `jkcrew-team-settings:${state.user.id}`;
+    const cached = JSON.parse(localStorage.getItem(key) || "null");
+    if (cached) localStorage.setItem(key, JSON.stringify({ ...cached, ...changes }));
+  } catch {}
+  cacheClear("roster");
+  cacheClear("session-viewer-roster:");
+}
+
+async function renameCoachGroup(groupId) {
+  const current = coachGroupLabel(groupId);
+  const custom = isCustomCoachGroup(groupId);
+  const answer = window.prompt(custom ? `Rename "${current}"` : `Rename "${current}" (leave blank to reset to "${DEFAULT_COACH_GROUP_LABELS.get(groupId)}")`, current);
+  if (answer === null) return;
+  if (custom && !answer.trim()) return notify("Give the group a name.", "error");
+  const { data, error } = await withTimeout(custom
+    ? client.rpc("rename_my_team_group", { p_group: groupId, p_name: answer.trim() })
+    : client.rpc("set_my_team_group_label", { p_group: groupId, p_label: answer.trim() }), "Rename group", 10000);
+  if (error) return notify(messageFrom(error, "The group name could not be saved."), "error");
+  if (custom) storeTeamGroups({ custom_groups: Array.isArray(data) ? data : [] });
+  else storeTeamGroups({ group_labels: data && typeof data === "object" && !Array.isArray(data) ? data : {} });
+  notify(answer.trim() ? "Group renamed." : "Group name reset.");
+  await renderCrew();
+}
+
+async function addCoachGroup() {
+  const answer = window.prompt("Name the new group (for example Podium squad)", "");
+  if (answer === null) return;
+  if (!answer.trim()) return notify("Give the group a name.", "error");
+  const { data, error } = await withTimeout(client.rpc("add_my_team_group", { p_name: answer.trim() }), "Add group", 10000);
+  if (error) return notify(messageFrom(error, "The group could not be added."), "error");
+  storeTeamGroups({ custom_groups: Array.isArray(data) ? data : [] });
+  notify("Group added. Drag riders into it.");
+  await renderCrew();
+}
+
+async function removeCoachGroup(groupId) {
+  if (!isCustomCoachGroup(groupId)) return;
+  if (!window.confirm(`Remove "${coachGroupLabel(groupId)}"? It has no riders in it.`)) return;
+  const { data, error } = await withTimeout(client.rpc("remove_my_team_group", { p_group: groupId }), "Remove group", 10000);
+  if (error) return notify(messageFrom(error, "The group could not be removed."), "error");
+  storeTeamGroups({ custom_groups: Array.isArray(data) ? data : [] });
+  notify("Group removed.");
+  await renderCrew();
+}
 const heatStatuses = {
   on_track: { label: "On track", dot: "green", icon: "●" },
   needs_help: { label: "Needs help", dot: "yellow", icon: "●" },
@@ -5493,20 +5821,20 @@ function athleteHelpHasReply(request = {}) {
 }
 
 function athleteHelpStatusInfo(request = {}, unreadIds = new Set()) {
-  if (!athleteHelpHasReply(request)) return { key: "waiting", label: "With Coach JK", detail: "Waiting for feedback" };
+  if (!athleteHelpHasReply(request)) return { key: "waiting", label: ("With " + coachName() + ""), detail: "Waiting for feedback" };
   if (unreadIds.has(request.id)) return { key: "new", label: "New feedback", detail: "Ready to watch" };
   if ((request.status || "") === "reviewed") return { key: "reviewed", label: "Reviewed", detail: "Saved in your history" };
-  return { key: "ready", label: "Feedback ready", detail: "Coach JK has replied" };
+  return { key: "ready", label: "Feedback ready", detail: ("" + coachName() + " has replied") };
 }
 
 function athleteHelpReviewRowHtml(request = {}, index = 0, unreadIds = new Set()) {
   const status = athleteHelpStatusInfo(request, unreadIds);
   const responseType = request.coach_video_storage_path
-    ? "Video feedback from Coach JK"
+    ? ("Video feedback from " + coachName() + "")
     : request.coach_comment
-      ? "Written feedback from Coach JK"
+      ? ("Written feedback from " + coachName() + "")
       : athleteHelpHasReply(request)
-        ? "Feedback from Coach JK"
+        ? ("Feedback from " + coachName() + "")
         : "Your private trick clip";
   return `<button type="button" class="coaching-review-row status-${status.key} ${index >= 6 ? "is-older" : ""}" data-athlete-review-open="${escapeHtml(request.id)}" data-review-group="${athleteHelpHasReply(request) ? "returned" : "waiting"}" data-review-order="${index}" aria-expanded="false" aria-controls="athlete-review-viewer-${escapeHtml(request.id)}" ${index >= 6 ? "hidden" : ""}>
     <span class="coaching-review-thumb" aria-hidden="true"><span>▶</span></span>
@@ -5520,7 +5848,7 @@ function athleteHelpReviewInboxHtml(requests = [], unreadIds = new Set()) {
   const waiting = requests.filter((request) => !athleteHelpHasReply(request)).length;
   const returned = requests.length - waiting;
   if (!requests.length) return `<section class="panel coaching-review-inbox">
-    <div class="coaching-inbox-head"><div><div class="eyebrow">Your private inbox</div><h2>My reviews</h2><p>Your sent clips and Coach JK's feedback will stay organised here.</p></div></div>
+    <div class="coaching-inbox-head"><div><div class="eyebrow">Your private inbox</div><h2>My reviews</h2><p>Your sent clips and ${coachName()}'s feedback will stay organised here.</p></div></div>
     <div class="coaching-empty-state"><span aria-hidden="true">▶</span><strong>No reviews yet</strong><p>Choose a short clip above and send your first trick question.</p></div>
   </section>`;
   return `<section class="panel coaching-review-inbox" aria-labelledby="coaching-review-history-title">
@@ -5542,7 +5870,7 @@ function helpUploadSection(requests) {
   return `<section class="panel help-section coaching-composer video-analysis-hub" aria-labelledby="video-analysis-title">
     <div class="video-analysis-head coaching-composer-head">
       <div class="coaching-composer-icon" aria-hidden="true">+</div>
-      <div><div class="eyebrow">Private coaching</div><h2 id="video-analysis-title">Send a new clip</h2><p>One short attempt. One clear question. Coach JK will send focused feedback back to this inbox.</p></div>
+      <div><div class="eyebrow">Private coaching</div><h2 id="video-analysis-title">Send a new clip</h2><p>One short attempt. One clear question. ${coachName()} will send focused feedback back to this inbox.</p></div>
       <span class="coaching-limit-pill">60 sec max</span>
     </div>
     <form id="help-request-form" class="help-form video-analysis-form" novalidate>
@@ -5552,11 +5880,11 @@ function helpUploadSection(requests) {
           <video id="help-video-preview" class="help-video video-analysis-preview" controls playsinline preload="metadata" hidden></video>
           <div id="help-video-meta" class="video-analysis-file-meta" aria-live="polite">Your selected clip will preview here.</div>
         </div>
-        <div class="field coaching-question-column"><label for="help-question">2. What should Coach JK look at?</label><textarea id="help-question" name="question" required maxlength="500" placeholder="Example: My front wheel keeps dropping on this 540. Can you check my head and shoulder position?"></textarea><small>Tell Coach JK the one thing you want checked most.</small></div>
+        <div class="field coaching-question-column"><label for="help-question">2. What should ${coachName()} look at?</label><textarea id="help-question" name="question" required maxlength="500" placeholder="Example: My front wheel keeps dropping on this 540. Can you check my head and shoulder position?"></textarea><small>Tell ${coachName()} the one thing you want checked most.</small></div>
       </div>
       <div class="coaching-send-row">
-        <div class="video-analysis-privacy"><span aria-hidden="true">🔒</span><p>Private between you, Coach JK and your linked parent.</p></div>
-        <button class="primary-btn video-analysis-send" type="submit">Send video to Coach JK</button>
+        <div class="video-analysis-privacy"><span aria-hidden="true">🔒</span><p>Private between you, ${coachName()} and your linked parent.</p></div>
+        <button class="primary-btn video-analysis-send" type="submit">Send video to ${coachName()}</button>
       </div>
     </form>
   </section>`;
@@ -5585,7 +5913,7 @@ function athleteReviewViewerHtml(request = {}, media = {}) {
     </div>
     <div class="coaching-viewer-feedback ${hasReply ? "has-reply" : "is-waiting"}">
       <div class="coaching-feedback-mark" aria-hidden="true">${hasReply ? "JK" : "…"}</div>
-      <div><div class="eyebrow">${hasReply ? "Coach JK feedback" : "Review status"}</div><h3>${hasReply ? "Your next correction" : "Coach JK has your clip"}</h3>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : `<p>${hasReply ? "Coach JK returned a video response. Watch it above, then try the cue in your next session." : "Your private review is in the queue. You will be notified when feedback is ready."}</p>`}</div>
+      <div><div class="eyebrow">${hasReply ? ("" + coachName() + " feedback") : "Review status"}</div><h3>${hasReply ? "Your next correction" : ("" + coachName() + " has your clip")}</h3>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : `<p>${hasReply ? ("" + coachName() + " returned a video response. Watch it above, then try the cue in your next session.") : "Your private review is in the queue. You will be notified when feedback is ready."}</p>`}</div>
     </div>
   </section>`;
 }
@@ -5771,7 +6099,7 @@ function athleteAttention(athlete, data = {}) {
 
 function daysAwayLabel(value) {
   const start = new Date(value);
-  const today = new Date(`${localDate()}T00:00:00+10:00`);
+  const today = new Date(teamMidnightIso(localDate()));
   const target = new Date(start);
   target.setHours(0, 0, 0, 0);
   const days = Math.round((target - today) / (1000 * 60 * 60 * 24));
@@ -6037,7 +6365,7 @@ function weeklyNotificationControlsHtml(commandData = {}) {
       <label><input type="checkbox" name="parentSummaries" ${settings.parent_summaries_enabled !== false ? "checked" : ""}> Send to linked parents</label>
       <label><input type="checkbox" name="onlineSummaries" ${settings.online_rider_summaries_enabled !== false ? "checked" : ""}> Send to online riders</label>
       <label><input type="checkbox" name="inactiveSummaries" ${settings.inactive_rider_summaries_enabled ? "checked" : ""}> Include inactive riders</label>
-      <div class="settings-callout">Scheduled target: Sunday 7:30pm Australia/Brisbane. History this week: ${sent} sent · ${drafts} drafts/previews.</div>
+      <div class="settings-callout">Scheduled target: Sunday 7:30pm ${escapeHtml(teamTimeZone().replace(/_/g, " "))} time. History this week: ${sent} sent · ${drafts} drafts/previews.</div>
       <button class="primary-btn" type="submit">Save notification settings</button>
     </form>
     <div class="settings-divider"></div>
@@ -7585,7 +7913,7 @@ async function renderChallenges({ background = false } = {}) {
     <div class="page-head rider-challenges-head"><div><div class="eyebrow">Weekly competition</div><h1><span>Challenges</span></h1><p>Complete the weekly target or battle another rider to see who earns the most sheet points.</p></div><span class="rider-challenges-bolt" aria-hidden="true">⚡</span></div>
     ${typeof JKCrewActiveBattles !== "undefined" ? JKCrewActiveBattles.sectionHtml() : ""}
     <section class="panel weekly-challenge-card ${weeklyChallenge ? "" : "challenge-empty"}">
-      <div class="panel-head"><div><div class="panel-title">${escapeHtml(weeklyChallenge?.title || "Next weekly challenge")}</div><div class="panel-meta">${weeklyChallenge ? `Weekly challenge · ${challengeReward} point reward` : "Coach JK is preparing the next crew target"}</div></div>${weeklyChallenge ? `<span class="pill">${challengeProgress}/${challengeTarget}</span>` : ""}</div>
+      <div class="panel-head"><div><div class="panel-title">${escapeHtml(weeklyChallenge?.title || "Next weekly challenge")}</div><div class="panel-meta">${weeklyChallenge ? `Weekly challenge · ${challengeReward} point reward` : ("" + coachName() + " is preparing the next crew target")}</div></div>${weeklyChallenge ? `<span class="pill">${challengeProgress}/${challengeTarget}</span>` : ""}</div>
       <h2>${escapeHtml(weeklyChallenge?.description || "A fresh BMX challenge is coming soon")}</h2><p>${weeklyChallenge ? (isPerfectionist ? `Land all 10 attempts on each of your ${challengeTarget} Percentage tricks to earn ${challengeReward} extra leaderboard points.` : `Complete ${challengeTarget} ${escapeHtml(categoryInfo[weeklyChallenge.category]?.label || weeklyChallenge.category)} item${challengeTarget === 1 ? "" : "s"} from your training sheet to earn ${challengeReward} leaderboard points.`) : "Your session sheet remains available while you wait."}</p>
       <div class="xp-bar" aria-label="Weekly challenge progress"><span style="width:${challengePercent}%"></span></div>
       ${weeklyChallenge ? `<div class="challenge-progress-copy"><strong>${challengeCompleted ? `Challenge complete · +${challengeReward} pts` : challengeProgress >= challengeTarget ? "Target reached · reward not yet confirmed" : `${challengeTarget - challengeProgress} to go`}</strong><span>${challengePercent}%</span></div>` : ""}
@@ -8020,7 +8348,7 @@ function athleteCoachingCtaHtml(requests = []) {
   const waiting = requests.filter((request) => !["replied", "reviewed"].includes(request.status || "open")).length;
   return `<section class="athlete-coaching-cta panel">
     <div class="coaching-cta-icon" aria-hidden="true">▶</div>
-    <div class="coaching-cta-copy"><div class="eyebrow">Private video coaching</div><h2>Get help with a trick</h2><p>Send Coach JK a short riding clip and get voice, drawing or written feedback back here.</p><div class="coaching-cta-status">${waiting ? `${waiting} waiting for review` : "Ready when you need help"}${unread ? ` · ${unread} new ${unread === 1 ? "reply" : "replies"}` : ""}</div></div>
+    <div class="coaching-cta-copy"><div class="eyebrow">Private video coaching</div><h2>Get help with a trick</h2><p>Send ${coachName()} a short riding clip and get voice, drawing or written feedback back here.</p><div class="coaching-cta-status">${waiting ? `${waiting} waiting for review` : "Ready when you need help"}${unread ? ` · ${unread} new ${unread === 1 ? "reply" : "replies"}` : ""}</div></div>
     <button id="open-athlete-coaching" class="primary-btn coaching-cta-button" type="button">GET HELP — SEND VIDEO${unread ? `<span class="coaching-reply-badge" aria-label="${unread} unread coach ${unread === 1 ? "reply" : "replies"}">${unread}</span>` : ""}</button>
   </section>`;
 }
@@ -8028,7 +8356,7 @@ function athleteCoachingCtaHtml(requests = []) {
 function athleteRunBuilderCtaHtml() {
   return `<section class="athlete-run-builder-cta panel">
     <div class="run-builder-cta-icon" aria-hidden="true">↗</div>
-    <div><div class="eyebrow">Contests & run plans</div><h2>Build your next run</h2><p>Put a park photo on screen, map every ramp and trick, then save the route for Coach JK to review.</p></div>
+    <div><div class="eyebrow">Contests & run plans</div><h2>Build your next run</h2><p>Put a park photo on screen, map every ramp and trick, then save the route for ${coachName()} to review.</p></div>
     <button id="open-home-run-builder" class="primary-btn" type="button">OPEN RUN BUILDER</button>
   </section>`;
 }
@@ -8041,7 +8369,7 @@ async function renderAthleteCoaching() {
   const unreadIds = new Set(returnedHelpRequestIds(requests).filter((id) => !seen.has(id)));
   rememberCoachingReplies(requests);
   document.querySelector("#view").innerHTML = `
-    <div class="page-head coaching-page-head"><div><div class="eyebrow">Private coaching</div><h1>Get trick <span>help</span></h1><p>A clean private space for your clips, Coach JK's video breakdowns and the one cue to take into your next session.</p></div><button class="secondary-btn" id="back-to-athlete-home" type="button">Back home</button></div>
+    <div class="page-head coaching-page-head"><div><div class="eyebrow">Private coaching</div><h1>Get trick <span>help</span></h1><p>A clean private space for your clips, ${coachName()}'s video breakdowns and the one cue to take into your next session.</p></div><button class="secondary-btn" id="back-to-athlete-home" type="button">Back home</button></div>
     <div class="coaching-page-layout">${helpUploadSection(requests)}${athleteHelpReviewInboxHtml(requests, unreadIds)}</div>`;
   document.querySelector("#back-to-athlete-home")?.addEventListener("click", () => navigate("home"));
   bindHelpRequestForm();
@@ -8206,7 +8534,7 @@ async function getAthleteHomeVerifiedLeaderboard({ force = false } = {}) {
   // Home, the sheet and point feedback need only IDs and scores. The full
   // leaderboard's photos and profile extras belong on the Board screen.
   const scope = { userId: state.user?.id || null, generation: state.sessionSetupVersion || 0 };
-  const key = `leaderboard:summary:${scope.userId || "anon"}:verified`;
+  const key = `leaderboard:summary:${state.leaderboardVersion || 0}:${scope.userId || "anon"}:verified`;
   const cached = !force && cacheGet(key, 7000);
   if (cached) return cached;
   const existing = !force && state.inFlight.get(key);
@@ -8361,7 +8689,7 @@ async function renderAthleteHome() {
     const record = summary.battles ? riderBattleRecord(summary.battles.filter((battle) => battle.status === "completed")) : null;
     return `<article class="stat-card score-ranking-card with-battle-record">
       <div class="score-ranking-stat"><div class="stat-label">Weekly score</div><div class="stat-value" ${leaderboard ? pointsReceiptAttributes(viewerId) : ""}>${leaderboard ? `${escapeHtml(Number(row?.weekly_points || 0))}<small>pts</small>` : "—"}</div><div class="stat-foot">${leaderboard ? "This week" : summary.rankingsError ? "Score unavailable" : "Loading score…"}</div></div>
-      <div class="score-ranking-stat"><div class="stat-label">JKC ranking</div><div class="stat-value">${leaderboard ? rank ? `#${escapeHtml(rank)}` : "—" : "—"}</div><div class="stat-foot">${leaderboard ? `${escapeHtml(leaderboard.length)} riders on board` : summary.rankingsError ? `Rankings unavailable · ${retryButton("rankings")}` : "Loading rankings…"}</div></div>
+      <div class="score-ranking-stat"><div class="stat-label">${teamLabel()} ranking</div><div class="stat-value">${leaderboard ? rank ? `#${escapeHtml(rank)}` : "—" : "—"}</div><div class="stat-foot">${leaderboard ? `${escapeHtml(leaderboard.length)} riders on board` : summary.rankingsError ? `Rankings unavailable · ${retryButton("rankings")}` : "Loading rankings…"}</div></div>
       <div class="score-ranking-stat battle-ranking-stat"><div class="stat-label">Battle record</div><div class="stat-value">${record ? `${escapeHtml(record.wins)}<small>W</small> — ${escapeHtml(record.losses)}<small>L</small>` : "—"}</div><div class="stat-foot">${record ? `${escapeHtml(record.winPercent)}% win rate` : summary.battlesError ? `Battles unavailable · ${retryButton("battles")}` : "Loading battles…"}</div></div>
     </article>`;
   };
@@ -8380,6 +8708,7 @@ async function renderAthleteHome() {
   view.innerHTML = `
     <div id="athlete-home-coach-messages"></div>
     <div id="athlete-home-battle-alerts"></div>
+    <div data-year-goals-home></div>
     <section class="athlete-scoreboard panel">
       <div class="scoreboard-person">${avatarHtml(state.profile, "score-avatar")}<div><div class="eyebrow">Athlete dashboard</div><h1>${escapeHtml(state.profile.display_name)}</h1><p>Your week at a glance. Trick lists live in the Session tab.</p></div></div>
       <div class="scoreboard-stats home-scoreboard-summary">${rankingsHtml()}</div>
@@ -8396,6 +8725,7 @@ async function renderAthleteHome() {
   view.querySelector("[data-open-shred-zone]")?.addEventListener("click", () => { if (isCurrent()) navigate("shredZone"); });
   view.querySelector("#open-home-run-builder")?.addEventListener("click", (event) => { if (isCurrent()) openRunBuilder(event); });
   bindCoaching();
+  const yearGoalsMount = window.JKCYearGoals?.mountRider({ element: view.querySelector("[data-year-goals-home]"), client, userId: viewerId, coachName: typeof coachName === "function" ? coachName() : "your coach", isCurrent, notify, waitForSession: true });
   void loadAthleteUciHome(view, { ...state.profile }, isCurrent);
   const backgroundDelay = 400 + Math.floor(Math.random() * 400);
   window.setTimeout(() => {
@@ -8445,6 +8775,8 @@ async function renderAthleteHome() {
     state.trickStartedAt = activeSession ? new Date(activeSession.started_at).getTime() : null;
     const sessionCard = view.querySelector("#athlete-home-active-session");
     const timerRunning = activeSession && activeSession.daily_completed_seconds == null;
+    // Only a Daily timer started in the last two hours counts as "mid-session" for the goals pop-up.
+    yearGoalsMount?.sessionKnown(Boolean(timerRunning) && Date.now() - new Date(activeSession.started_at).getTime() < 2 * 60 * 60 * 1000);
     const timerShortcut = timerRunning
       ? '<button class="secondary-btn compact-btn" type="button" data-open-home-daily-timer>Open Daily timer</button>'
       : "";
@@ -8571,7 +8903,7 @@ async function getParentRiderContext() {
 }
 
 function parentWaitingHtml() {
-  return `<div class="page-head parent-page-head"><div><div class="eyebrow">JKCREW family</div><h1>Waiting to be <span>linked</span></h1><p>Your parent account is ready. Coach JK needs to link it to a rider before progress appears here.</p></div></div>
+  return `<div class="page-head parent-page-head"><div><div class="eyebrow">JKCREW family</div><h1>Waiting to be <span>linked</span></h1><p>Your parent account is ready. ${coachName()} needs to link it to a rider before progress appears here.</p></div></div>
     <section class="panel parent-waiting-card">
       ${avatarHtml(state.profile, "profile-avatar")}
       <div><div class="panel-title">Your family dashboard is ready</div><p class="subcopy">Once linked, you will see the current week, private coaching feedback, events, points and training history without being able to change the rider's sheet.</p></div>
@@ -8635,9 +8967,9 @@ function bindParentPageActions() {
 
 function parentLatestCoachMessageHtml(messages = []) {
   const message = messages[0];
-  if (!message) return `<div class="parent-empty-note"><strong>No new coach message</strong><span>Updates from Coach JK will appear here.</span></div>`;
+  if (!message) return `<div class="parent-empty-note"><strong>No new coach message</strong><span>Updates from ${coachName()} will appear here.</span></div>`;
   return `<article class="parent-coach-update" data-coach-message-card="${escapeHtml(message.id)}">
-    <div class="parent-card-kicker"><span>Coach JK</span><small>${dateLabel(message.sent_at)}</small></div>
+    <div class="parent-card-kicker"><span>${coachName()}</span><small>${dateLabel(message.sent_at)}</small></div>
     <p>${escapeHtml(message.message)}</p>
     <button class="parent-text-action" type="button" data-parent-open-view="parentCoaching">Open Coaching</button>
   </article>`;
@@ -8657,7 +8989,7 @@ function parentNextItemHtml(items = []) {
 function parentLatestFeedbackHtml(requests = []) {
   const feedback = requests.find(athleteHelpHasReply);
   if (!feedback) return `<div class="parent-empty-note"><strong>No returned video feedback yet</strong><span>Coach replies will stay private to your family and coach.</span></div>`;
-  return `<article class="parent-feedback-preview"><div class="parent-card-kicker"><span>Video feedback returned</span><small>${dateLabel(feedback.replied_at || feedback.created_at)}</small></div><strong>${escapeHtml(feedback.question || "Trick review")}</strong>${feedback.coach_comment ? `<p>${escapeHtml(feedback.coach_comment)}</p>` : `<p>Coach JK returned a private video reply.</p>`}<button class="parent-text-action" type="button" data-parent-open-view="parentCoaching">Watch feedback</button></article>`;
+  return `<article class="parent-feedback-preview"><div class="parent-card-kicker"><span>Video feedback returned</span><small>${dateLabel(feedback.replied_at || feedback.created_at)}</small></div><strong>${escapeHtml(feedback.question || "Trick review")}</strong>${feedback.coach_comment ? `<p>${escapeHtml(feedback.coach_comment)}</p>` : `<p>${coachName()} returned a private video reply.</p>`}<button class="parent-text-action" type="button" data-parent-open-view="parentCoaching">Watch feedback</button></article>`;
 }
 
 function parentRecentActivityHtml(assignments = [], assignmentAttempts = [], awards = [], sessions = []) {
@@ -8884,7 +9216,7 @@ async function renderParentWeek() {
 
 function parentCoachMessageListHtml(messages = []) {
   if (!messages.length) return `<div class="parent-empty-note"><strong>No coach messages yet</strong><span>Private updates sent to your family will stay here.</span></div>`;
-  return `<div class="parent-coach-message-list">${messages.map((message) => `<article><div class="parent-card-kicker"><span>${escapeHtml(message.sender_name || "Coach JK")}</span><small>${dateLabel(message.sent_at)}</small></div><p>${escapeHtml(message.message)}</p></article>`).join("")}</div>`;
+  return `<div class="parent-coach-message-list">${messages.map((message) => `<article><div class="parent-card-kicker"><span>${escapeHtml(message.sender_name || ("" + coachName() + ""))}</span><small>${dateLabel(message.sent_at)}</small></div><p>${escapeHtml(message.message)}</p></article>`).join("")}</div>`;
 }
 
 async function renderParentCoaching() {
@@ -8902,9 +9234,9 @@ async function renderParentCoaching() {
   document.querySelector("#view").innerHTML = `
     ${parentChildSwitcherHtml(context)}
     ${parentPageHeadHtml("Private coaching", "Coach", "updates", `Messages and video feedback for ${firstName(context.selected)}. Nothing from the public crew feed appears here.`)}
-    <section class="panel parent-privacy-strip"><span aria-hidden="true">●</span><div><strong>Private family view</strong><small>Visible only to the linked parent, rider and Coach JK.</small></div></section>
+    <section class="panel parent-privacy-strip"><span aria-hidden="true">●</span><div><strong>Private family view</strong><small>Visible only to the linked parent, rider and ${coachName()}.</small></div></section>
     <div class="parent-coaching-grid">
-      <section class="panel parent-coaching-panel"><div class="parent-section-head"><div><span>Messages</span><h2>Coach JK</h2></div><b>${messages.length}</b></div>${parentCoachMessageListHtml(messages)}</section>
+      <section class="panel parent-coaching-panel"><div class="parent-section-head"><div><span>Messages</span><h2>${coachName()}</h2></div><b>${messages.length}</b></div>${parentCoachMessageListHtml(messages)}</section>
       <section class="panel parent-coaching-panel"><div class="parent-section-head"><div><span>Video analysis</span><h2>Trick feedback</h2></div><b>${returned.length} returned · ${waiting} waiting</b></div><div class="help-list parent-help-list">${helpRequestsHtml(helpRequests, "parent")}</div></section>
     </div>`;
   bindParentPageActions();
@@ -8935,7 +9267,7 @@ async function renderParentCalendar() {
   document.querySelector("#view").innerHTML = `
     ${parentChildSwitcherHtml(context)}
     ${parentPageHeadHtml("Coaching timetable", "Training", "schedule", `Upcoming coaching sessions, lesson times and venue updates for ${firstName(context.selected)}. Competition dates stay under Contests.`)}
-    <section class="panel parent-calendar-panel"><div class="parent-section-head"><div><span>Upcoming training</span><h2>Next coaching sessions</h2></div><b>${upcoming.length}</b></div><div class="parent-agenda-list">${upcoming.length ? upcoming.map(parentAgendaItemHtml).join("") : `<div class="parent-empty-note"><strong>No coaching sessions scheduled</strong><span>New lesson times, venue changes and training tasks from Coach JK will appear here.</span></div>`}</div></section>
+    <section class="panel parent-calendar-panel"><div class="parent-section-head"><div><span>Upcoming training</span><h2>Next coaching sessions</h2></div><b>${upcoming.length}</b></div><div class="parent-agenda-list">${upcoming.length ? upcoming.map(parentAgendaItemHtml).join("") : `<div class="parent-empty-note"><strong>No coaching sessions scheduled</strong><span>New lesson times, venue changes and training tasks from ${coachName()} will appear here.</span></div>`}</div></section>
     <section class="panel parent-calendar-panel"><div class="parent-section-head"><div><span>Training</span><h2>Recent sessions</h2></div><b>${sessions.length}</b></div><div class="parent-session-agenda">${sessions.length ? sessions.map((session) => `<article><div><strong>${dateLabel(session.started_at)}</strong><small>${session.ended_at ? `Finished ${dateLabel(session.ended_at)}` : "Session still live"}</small></div><span>${Number(session.total_points || 0)} pts</span></article>`).join("") : `<div class="parent-empty-note"><strong>No sessions recorded</strong><span>Completed training sessions will appear here.</span></div>`}</div></section>
     ${pastItems.length ? `<details class="panel parent-calendar-history"><summary><span><strong>Completed training items</strong><small>${pastItems.length} recent item${pastItems.length === 1 ? "" : "s"}</small></span><b>Open</b></summary><div class="parent-agenda-list">${pastItems.map(parentAgendaItemHtml).join("")}</div></details>` : ""}`;
   bindParentPageActions();
@@ -8961,7 +9293,7 @@ async function renderParentMore() {
       <section class="panel parent-more-card"><div class="parent-more-icon">+</div><div><span>Rider library</span><h2>Tricktionary</h2><p>${entries.filter(entry => entry.count > 0).length} ticked tricks · Daily PB ${formatPbTime(athlete.daily_pb_seconds)}</p></div><button class="secondary-btn" type="button" data-parent-open-view="tricktionary">Open Tricktionary</button></section>
       <section class="panel parent-more-card"><div class="parent-more-icon">H</div><div><span>Read-only records</span><h2>Training history</h2><p>Previous weekly sheets, attempts and completed tricks.</p></div>${previousTrainingSheetsHtml(tricktionary)}</section>
       <section class="panel parent-more-card"><div class="parent-more-icon">R</div><div><span>Competition prep</span><h2>Run plans</h2><p>${runs.filter((run) => !run.archived_at).length} active plan${runs.filter((run) => !run.archived_at).length === 1 ? "" : "s"} saved for rider and coach review.</p></div><details class="parent-more-details"><summary>View run plans</summary><div class="run-list">${runPlansHtml(runs)}</div></details></section>
-      <section class="panel parent-more-card parent-safety-card"><div class="parent-more-icon">!</div><div><span>Safety & contact</span><h2>Need help?</h2><p>For a training concern, contact Coach JK through your usual coaching channel. For an emergency, call local emergency services first.</p></div></section>
+      <section class="panel parent-more-card parent-safety-card"><div class="parent-more-icon">!</div><div><span>Safety & contact</span><h2>Need help?</h2><p>For a training concern, contact ${coachName()} through your usual coaching channel. For an emergency, call local emergency services first.</p></div></section>
       <section class="panel parent-more-card"><div class="parent-more-icon">●</div><div><span>Notifications & account</span><h2>${pushState.enabled ? "Notifications are on" : "Check notification setup"}</h2><p>${pushState.enabled ? "This device can receive enabled JKCREW updates." : "Open account settings to enable notifications and manage your details."}</p></div><button class="primary-btn" type="button" data-parent-open-view="profile">Open account settings</button></section>
     </div>`;
   bindParentPageActions();
@@ -8985,7 +9317,7 @@ async function showParentNotificationDrawer() {
   try {
     const context = await getParentRiderContext();
     if (!context.selected) {
-      backdrop.querySelector(".parent-notification-loading").innerHTML = `<div class="parent-empty-note"><strong>No linked rider yet</strong><span>Updates will appear after Coach JK links your account.</span></div>`;
+      backdrop.querySelector(".parent-notification-loading").innerHTML = `<div class="parent-empty-note"><strong>No linked rider yet</strong><span>Updates will appear after ${coachName()} links your account.</span></div>`;
       return;
     }
     const [messages, helpRequests, dashboardItems] = await Promise.all([
@@ -9784,7 +10116,7 @@ async function endSession() {
 }
 
 function boardLeaderboardViews() {
-  return [["weekly", "JKC Weekly"], ["allTime", "JKC All-Time"], ["uciMen", "UCI Men"], ["uciWomen", "UCI Women"]];
+  return [["weekly", `${teamLabel()} Weekly`], ["allTime", `${teamLabel()} All-Time`], ["uciMen", "UCI Men"], ["uciWomen", "UCI Women"]];
 }
 
 function boardRankingsShellHtml({ parentHome = false } = {}) {
@@ -9919,7 +10251,7 @@ function updateBoardUciRows(panel, category, members = new Map()) {
     const isJkc = members.get(row.uciId)?.match.row === row;
     return `<div class="uci-ranking-row${isJkc ? " is-jkc" : ""}" role="row">
       <div class="uci-rank" role="cell">${escapeHtml(row.rank)}</div>
-      <div class="uci-rider" role="cell"><div class="uci-rider-name"><strong>${escapeHtml(row.name)}</strong>${isJkc ? '<span class="uci-jkc-mark" title="JKC rider" aria-label="JKC rider"><img src="icons/jkc-logo.png?v=2.11.77" width="22" height="22" alt="">JKC</span>' : ""}</div><small>${escapeHtml(row.nation)}${movementLabel ? ` <span class="uci-movement ${movement > 0 ? "up" : "down"}" aria-label="${escapeHtml(movementLabel)}">${movement > 0 ? "↑" : "↓"} ${Math.abs(movement)}</span>` : ""}</small></div>
+      <div class="uci-rider" role="cell"><div class="uci-rider-name"><strong>${escapeHtml(row.name)}</strong>${isJkc ? teamMarkHtml("rider") : ""}</div><small>${escapeHtml(row.nation)}${movementLabel ? ` <span class="uci-movement ${movement > 0 ? "up" : "down"}" aria-label="${escapeHtml(movementLabel)}">${movement > 0 ? "↑" : "↓"} ${Math.abs(movement)}</span>` : ""}</small></div>
       <div class="uci-points" role="cell">${number.format(Number(row.points))}</div>
     </div>`;
   }).join("");
@@ -10086,7 +10418,7 @@ async function renderBoard() {
     <section class="panel board-chat-panel jkc-crew-chat">
       <div class="jkc-chat-stripe" aria-hidden="true"></div>
       <div class="panel-head jkc-chat-head">
-        <div class="jkc-chat-title"><span class="jkc-chat-signal" aria-hidden="true">⌁</span><div><div class="panel-title">JKCREW CHAT</div><div class="panel-meta">Riders · reactions · Coach JK</div></div></div>
+        <div class="jkc-chat-title"><span class="jkc-chat-signal" aria-hidden="true">⌁</span><div><div class="panel-title">JKCREW CHAT</div><div class="panel-meta">Riders · reactions · ${coachName()}</div></div></div>
         <span class="jkc-chat-live"><i aria-hidden="true"></i>${boardChat.length} messages</span>
       </div>
       <div class="jkc-chat-callout"><span>⚡</span><div><strong>CREW ENERGY</strong><small>Share progress, back your mates and keep it positive.</small></div></div>
@@ -10406,7 +10738,7 @@ async function reportBoardPost(event) {
   const { error } = await client.from("crew_post_reports").upsert({ post_id: postId, reporter_id: state.user.id, reason: "Needs coach review", status: "open" }, { onConflict: "post_id,reporter_id" });
   if (error) { event.currentTarget.disabled = false; return notify(messageFrom(error), "error"); }
   event.currentTarget.textContent = "Reported";
-  notify("Sent privately to Coach JK for review.");
+  notify(("Sent privately to " + coachName() + " for review."));
 }
 
 async function dismissBoardReport(event) {
@@ -13758,7 +14090,7 @@ async function renderCoachCommand() {
     <details class="command-message-accordion coach-tone-purple" data-command-messages><summary><span><strong>Message the Crew</strong><small>Send a rider, group or parent update</small></span><span class="command-message-count" data-command-message-count>Open to load</span><span class="command-hub-chevron" aria-hidden="true">+</span></summary><div class="command-message-body" data-command-message-body>${pendingHtml("Messages")}</div></details>
     <section class="panel command-leaderboard-panel coach-tone-gold"><div class="panel-head"><div><div class="panel-title">Leaderboard preview</div><div class="panel-meta">Top 5 riders this week</div></div></div><div data-command-leaderboard role="status">Loading weekly rankings…</div></section>
     <section id="upcoming-events-section" class="panel shared-events-panel athlete-event-palette command-upcoming-events-panel coach-tone-gold"><div class="shared-events-head"><div><div class="eyebrow">Events & private planning</div><h2>Upcoming events</h2><p>Open Events & Runs to manage your crew’s events.</p></div><span class="command-event-count" data-command-event-count>Loading…</span></div><div data-command-events>${pendingHtml("Events")}</div></section>
-    <section class="panel command-uci-panel coach-tone-blue" data-command-uci aria-labelledby="command-uci-title"><div class="panel-head"><div><div class="eyebrow">BMX Freestyle Park · Your crew</div><h2 id="command-uci-title">UCI rider leaderboard</h2></div><span class="uci-jkc-mark" aria-label="JKC riders"><img src="icons/jkc-logo.png?v=2.11.77" width="22" height="22" alt="">JKC</span></div><div data-command-uci-content></div><div class="command-la28-summary"><div data-la28-countdown></div><button class="secondary-btn compact-btn" type="button" data-view="uciTracker">Open Road to LA28 <span aria-hidden="true">→</span></button></div></section>
+    <section class="panel command-uci-panel coach-tone-blue" data-command-uci aria-labelledby="command-uci-title"><div class="panel-head"><div><div class="eyebrow">BMX Freestyle Park · Your crew</div><h2 id="command-uci-title">UCI rider leaderboard</h2></div>${teamMarkHtml("riders")}</div><div data-command-uci-content></div><div class="command-la28-summary"><div data-la28-countdown></div><button class="secondary-btn compact-btn" type="button" data-view="uciTracker">Open Road to LA28 <span aria-hidden="true">→</span></button></div></section>
     <div data-command-crowns><details id="command-park-kings" class="command-park-kings-accordion"><summary><span><strong>Park Kings &amp; Queens</strong><small>Open to check your crew’s park records</small></span><span class="command-message-count">Open to load</span><span class="command-hub-chevron" aria-hidden="true">+</span></summary><div class="command-park-kings-body" data-command-crown-content>${pendingHtml("Park crowns")}</div></details></div>
     <section class="command-management-stack" data-command-management>${pendingHtml("Team management")}</section>`;
   bindControls(view);
@@ -15296,9 +15628,10 @@ async function dismissCoachTask(event) {
   event.preventDefault();
   event.stopPropagation();
   if (!isCoachRole(state.profile?.role)) return notify("Only coaches can remove coach tasks.", "error");
-  const taskKey = event.currentTarget.dataset.dismissTask;
+  const button = event.currentTarget;
+  const taskKey = button.dataset.dismissTask;
   if (!taskKey) return;
-  event.currentTarget.disabled = true;
+  button.disabled = true;
   const { error } = await client.from("dismissed_coach_tasks").upsert({
     coach_id: state.user.id,
     task_key: taskKey,
@@ -15306,12 +15639,29 @@ async function dismissCoachTask(event) {
     dismissed_at: new Date().toISOString(),
   }, { onConflict: "coach_id,task_key,week_start" });
   if (error) {
-    event.currentTarget.disabled = false;
+    button.disabled = false;
     return notify(messageFrom(error), "error");
   }
   cacheClear("coach-command:");
+  removeDismissedTaskRow(button);
   notify("Removed from this week's to do list.");
-  await renderCoachCommand();
+}
+
+function removeDismissedTaskRow(button) {
+  const panel = button.closest(".high-priority-panel");
+  button.closest(".priority-task-row")?.remove();
+  if (!panel) return;
+  const more = panel.querySelector(".priority-more");
+  const moreList = more?.querySelector(".priority-list");
+  const visibleList = [...panel.querySelectorAll(".priority-list")].find((list) => !list.closest(".priority-more"));
+  if (visibleList && moreList?.firstElementChild && visibleList.querySelectorAll(":scope > .priority-task-row").length < 3) visibleList.appendChild(moreList.firstElementChild);
+  const extra = moreList?.querySelectorAll(".priority-task-row").length || 0;
+  if (more && !extra) more.remove();
+  else if (more) more.querySelector("summary").textContent = `View ${extra} more task${extra === 1 ? "" : "s"}`;
+  const total = panel.querySelectorAll(".priority-task-row").length;
+  if (!total) return panel.remove();
+  const meta = panel.querySelector(".panel-meta");
+  if (meta) meta.textContent = `${total} private coach task${total === 1 ? "" : "s"} this week`;
 }
 
 async function saveWeeklyNotificationSettings(event) {
@@ -15329,7 +15679,7 @@ async function saveWeeklyNotificationSettings(event) {
     inactive_rider_summaries_enabled: form.get("inactiveSummaries") === "on",
     send_day: 0,
     send_time: "19:30",
-    timezone: "Australia/Brisbane",
+    timezone: teamTimeZone(),
     updated_at: new Date().toISOString(),
   }, { onConflict: "coach_id" });
   if (error) {
@@ -16357,7 +16707,7 @@ async function getCoachRoster({ summary = false, maxAgeMs = 10000 } = {}) {
   if (pending) return pending;
   const request = (async () => {
   const [{ data: links, error }] = await readCoachDashboardQueries([
-    () => client.from("coach_athletes").select("athlete_id, group_name").eq("coach_id", cacheScope.userId),
+    () => client.from("coach_athletes").select("athlete_id, group_name, rider_level, team_id").eq("coach_id", cacheScope.userId),
   ]);
   if (error) throw error;
   if (state.user?.id !== cacheScope.userId || (state.sessionSetupVersion || 0) !== cacheScope.generation) throw new Error("Your account access changed. Reopen your riders.");
@@ -16377,6 +16727,7 @@ async function getCoachRoster({ summary = false, maxAgeMs = 10000 } = {}) {
   if (sessionError) throw sessionError;
   if (groupError) throw groupError;
   const groupByAthlete = new Map(links.map((link) => [link.athlete_id, link.group_name || "monday"]));
+  const linkByAthlete = new Map(links.map((link) => [link.athlete_id, link]));
   const groupsByAthlete = (groupLinks || []).reduce((map, link) => {
     const groups = map.get(link.athlete_id) || [];
     if (!groups.includes(link.group_name)) groups.push(link.group_name);
@@ -16386,7 +16737,8 @@ async function getCoachRoster({ summary = false, maxAgeMs = 10000 } = {}) {
   const roster = athletes.map((athlete) => {
     const athleteSessions = sessions.filter((session) => session.athlete_id === athlete.id);
     const groupNames = groupsByAthlete.get(athlete.id) || [groupByAthlete.get(athlete.id) || "monday"];
-    return { ...athlete, groupName: groupNames[0] || "monday", groupNames, weeklyPoints: athleteSessions.reduce((sum, session) => sum + session.total_points, 0), sessionCount: athleteSessions.length };
+    const link = linkByAthlete.get(athlete.id) || {};
+    return { ...athlete, riderLevel: link.rider_level || "", teamId: link.team_id || null, groupName: groupNames[0] || "monday", groupNames, weeklyPoints: athleteSessions.reduce((sum, session) => sum + session.total_points, 0), sessionCount: athleteSessions.length };
   });
   cacheSet(cacheKey, roster, cacheScope);
   state.coachRosterIds = new Set(roster.map((athlete) => athlete.id));
@@ -16841,19 +17193,28 @@ async function savePlannedWeeklyAssignments(event) {
 }
 
 async function renderCrew() {
-  const [roster, { data: allAthletes, error }, accessResult] = await Promise.all([
+  const [roster, { data: allAthletes, error }, accessResult, teamsResult] = await Promise.all([
     getCoachRoster(),
     client.from("profiles").select("id, display_name, level, avatar").eq("role", "athlete").order("display_name"),
     client.rpc("get_rider_feature_access"),
+    client.from("coach_teams").select("id,rider_levels").eq("coach_id", state.user.id),
   ]);
   if (error) throw error;
+  const teamLevels = new Map((teamsResult.data || []).map((team) => [team.id, team.rider_levels]));
   if (accessResult.error) throw accessResult.error;
   const accessById = new Map((accessResult.data || []).map(row => [row.athlete_id, row]));
-  const [commandData, liveActivity] = roster.length ? await Promise.all([
-    getCoachCommandData(roster),
+  // The Riders tab only needs each rider's coach status. Loading the whole Coach HQ
+  // data set here (weekly lists, runs, battles…) made this tab wait several seconds.
+  const [statusRows, liveActivity] = roster.length ? await Promise.all([
+    (async () => {
+      const coachIds = await getCoachTeamScopeIds();
+      const { data, error: statusError } = await client.from("athlete_coach_status").select("*").in("coach_id", coachIds).in("athlete_id", roster.map((athlete) => athlete.id)).order("updated_at", { ascending: false }).order("coach_id");
+      if (statusError) console.warn("Rider statuses unavailable", statusError);
+      return (data || []).filter((row, index, rows) => rows.findIndex((other) => other.athlete_id === row.athlete_id) === index);
+    })(),
     getCoachLiveActivity(roster),
-  ]) : [{ statuses: [] }, []];
-  const statuses = statusByAthlete(commandData.statuses);
+  ]) : [[], []];
+  const statuses = statusByAthlete(statusRows);
   const linkedIds = new Set(roster.map((athlete) => athlete.id));
   const available = (allAthletes || []).filter((athlete) => !linkedIds.has(athlete.id));
   const groupsHtml = coachGroups.map(([groupId, label]) => {
@@ -16863,10 +17224,14 @@ async function renderCrew() {
       const access = accessById.get(athlete.id) || {};
       return `
       <div class="student-chip-wrap ${access.features_disabled ? "features-disabled" : ""}">
+        <div class="student-chip-main">
         <button class="student-chip" type="button" draggable="true" data-athlete-id="${athlete.id}" data-open-student="${athlete.id}">
           ${avatarHtml(athlete, "student-chip-avatar")}
           <span><strong>${escapeHtml(athlete.display_name)}</strong>${access.features_disabled ? '<small class="rider-access-label">Dashboard only</small>' : ""}</span>
         </button>
+        ${riderLevelSelectHtml(athlete, riderLevelsForTeam(teamLevels, athlete.teamId))}
+        <span class="year-goal-tag" data-year-goal-tag="${athlete.id}" hidden></span>
+        </div>
         ${riderAccessToggleHtml(athlete, access)}
         <button class="rider-access-toggle recovery-access-toggle ${access.recovery_mode ? "is-recovery" : ""}" type="button" data-open-recovery="${escapeHtml(athlete.id)}" aria-label="Manage recovery for ${escapeHtml(athlete.display_name)}">${access.recovery_mode ? "Recovery on" : "Recovery"}</button>
         ${(athlete.groupNames || [athlete.groupName]).length > 1 ? `<button class="remove-group-btn" type="button" data-remove-athlete-group="${athlete.id}" data-remove-group="${groupId}" aria-label="Remove ${escapeHtml(athlete.display_name)} from ${escapeHtml(label)}">×</button>` : ""}
@@ -16876,19 +17241,22 @@ async function renderCrew() {
       ? `${athletes.length} athlete${athletes.length === 1 ? "" : "s"} out injured`
       : groupId === "elite" ? `${athletes.length} rider${athletes.length === 1 ? "" : "s"}`
       : `${athletes.length} student${athletes.length === 1 ? "" : "s"}`;
-    return `<section class="group-column group-${groupId}" data-group="${groupId}"><div class="group-head"><div><div class="panel-title">${label}</div><div class="panel-meta">${groupMeta}</div></div></div><div class="group-list">${students}</div></section>`;
+    return `<section class="group-column group-${groupId}" data-group="${groupId}"><div class="group-head"><div><div class="panel-title">${escapeHtml(label)}</div><div class="panel-meta">${groupMeta}</div></div><span class="group-head-actions">${isCustomCoachGroup(groupId) && !athletes.length ? `<button class="group-rename-btn" type="button" data-remove-group-id="${groupId}" aria-label="Remove ${escapeHtml(label)}" title="Remove empty group">🗑</button>` : ""}<button class="group-rename-btn" type="button" data-rename-group="${groupId}" aria-label="Rename ${escapeHtml(label)}" title="Rename group">✎</button></span></div><div class="group-list">${students}</div></section>`;
   }).join("");
   const options = available.map((athlete) => `<option value="${athlete.id}">${escapeHtml(athlete.display_name)}</option>`).join("");
   document.querySelector("#view").innerHTML = `
     <div class="page-head"><div><div class="eyebrow">Coach dashboard</div><h1>Training <span>groups</span></h1><p>Drag students between groups, or click a student to open their profile.</p></div></div>
     <section class="coach-dashboard-top">${statCard("Total students", roster.length, "", "Assigned to your crew", "compact-stat-card")}${coachLiveActivityHtml(liveActivity)}</section>
-    <section class="groups-grid">${groupsHtml}</section>
+    ${available.length ? `<section class="panel new-riders-panel"><div class="panel-head"><div><div class="panel-title">New riders to add (${available.length})</div><div class="panel-meta">They joined your team with an invite. Add them, then drag them into a group.</div></div></div>
+      <div class="new-riders-names">${available.slice(0, 12).map((athlete) => `<span>${escapeHtml(athlete.display_name)}</span>`).join("")}${available.length > 12 ? `<span>+${available.length - 12} more</span>` : ""}</div></section>` : ""}
+    <div data-year-goals-team></div>
+    <section class="groups-grid">${groupsHtml}<button class="group-add-tile" type="button" data-add-group aria-label="Add a training group"><span aria-hidden="true">+</span>Add group</button></section>
     <section class="panel"><div class="panel-head"><div class="panel-title">Add an athlete</div><div class="panel-meta">They need an account first</div></div>
       ${available.length ? `<form id="add-athlete-form" class="trick-form"><div class="field"><label for="athlete-id">Available athletes</label><select id="athlete-id" name="athleteId">${options}</select></div><button class="primary-btn" type="submit">Add to crew</button></form>` : `<div class="empty">Every available athlete is already linked.</div>`}
     </section>
     <section class="panel"><div class="panel-head"><div><div class="panel-title">Create a student profile</div><div class="panel-meta">Makes their private login and adds them to your crew</div></div></div>
       <form id="create-student-form" class="student-account-form">
-        <div class="field"><label for="student-name">Student name</label><input id="student-name" name="displayName" required placeholder="Koby Carroll"></div>
+        <div class="field"><label for="student-name">Student name</label><input id="student-name" name="displayName" required placeholder="Rider name"></div>
         <div class="field"><label for="student-email">Student or parent email</label><input id="student-email" name="email" type="email" required placeholder="student@example.com"></div>
         <div class="field"><label for="student-password">Temporary password</label><input id="student-password" name="password" type="password" minlength="8" required placeholder="At least 8 characters"></div>
         <button class="primary-btn" type="submit">Create and add student</button>
@@ -16920,10 +17288,18 @@ async function renderCrew() {
   });
   document.querySelectorAll("[data-remove-athlete-group]").forEach((button) => button.addEventListener("click", () => removeAthleteFromGroup(button.dataset.removeAthleteGroup, button.dataset.removeGroup)));
   document.querySelectorAll("[data-rider-access-toggle]").forEach(button => button.addEventListener("click", toggleRiderFeatureAccess));
+  document.querySelectorAll("[data-rename-group]").forEach((button) => button.addEventListener("click", () => renameCoachGroup(button.dataset.renameGroup)));
+  document.querySelectorAll("[data-remove-group-id]").forEach((button) => button.addEventListener("click", () => removeCoachGroup(button.dataset.removeGroupId)));
+  document.querySelector("[data-add-group]")?.addEventListener("click", addCoachGroup);
+  document.querySelectorAll("[data-rider-level]").forEach((select) => {
+    select.dataset.previous = select.value;
+    select.addEventListener("change", saveRiderLevel);
+  });
   document.querySelectorAll("[data-open-recovery]").forEach(button => button.addEventListener("click", () => {
     state.selectedAthleteId = button.dataset.openRecovery;
     navigate("recovery");
   }));
+  window.JKCYearGoals?.mountTeam({ element: document.querySelector("[data-year-goals-team]"), root: document.querySelector("#view"), client, onOpenRider: (athleteId) => { state.selectedAthleteId = athleteId; navigate("student"); } });
 }
 
 async function addAthleteToGroup(athleteId, groupName) {
@@ -17352,7 +17728,7 @@ async function renderCoachTeamSettings() {
     return;
   }
   const [{ data: teams, error: teamsError }, { data: links, error: linksError }] = await Promise.all([
-    client.from("coach_teams").select("id,coach_id,name,country_code,country_name,status,created_at,updated_at").eq("coach_id", state.user.id).order("status").order("created_at"),
+    client.from("coach_teams").select("id,coach_id,name,country_code,country_name,status,rider_levels,created_at,updated_at").eq("coach_id", state.user.id).order("status").order("created_at"),
     client.from("coach_athletes").select("athlete_id,team_id").eq("coach_id", state.user.id),
   ]);
   if (teamsError) throw teamsError;
@@ -17370,7 +17746,8 @@ async function renderCoachTeamSettings() {
     return `<article class="team-card ${team.status === "archived" ? "team-card-archived" : ""}">
       <div class="team-card-head"><div><div class="eyebrow">${team.status === "active" ? "Active team" : "Archived team"}</div><h3>${escapeHtml(team.name)}</h3><p>${escapeHtml(teamCountryLabel(team))}</p></div><span class="team-student-count">${teamRiders.length} student${teamRiders.length === 1 ? "" : "s"}</span></div>
       <div class="team-card-riders">${teamRiders.length ? teamRiders.map(rider => `<span class="team-rider-chip">${avatarHtml(rider, "team-rider-avatar")} ${escapeHtml(rider.display_name)}</span>`).join("") : `<span class="muted">No students assigned yet.</span>`}</div>
-      <div class="team-card-actions">${team.status === "active" ? `<button class="secondary-btn compact-btn" type="button" data-rename-team="${team.id}">Rename</button><button class="secondary-btn compact-btn" type="button" data-archive-team="${team.id}">Archive</button>` : `<span class="status-pill">Archived</span>`}</div>
+      <div class="team-levels-line"><span class="muted">Levels:</span> ${riderLevelsForTeam(new Map([[team.id, team.rider_levels]]), team.id).map((level) => escapeHtml(level)).join(" · ")}</div>
+      <div class="team-card-actions">${team.status === "active" ? `<button class="secondary-btn compact-btn" type="button" data-rename-team="${team.id}">Rename</button><button class="secondary-btn compact-btn" type="button" data-team-levels="${team.id}">Levels</button><button class="secondary-btn compact-btn" type="button" data-archive-team="${team.id}">Archive</button>` : `<span class="status-pill">Archived</span>`}</div>
     </article>`;
   }).join("");
   const assignmentRows = (links || []).map(link => {
@@ -17397,6 +17774,7 @@ async function renderCoachTeamSettings() {
     ${ownerPanel}`;
   document.querySelector("#create-team-form")?.addEventListener("submit", saveCoachTeam);
   document.querySelectorAll("[data-rename-team]").forEach(button => button.addEventListener("click", () => renameCoachTeam(button.dataset.renameTeam)));
+  document.querySelectorAll("[data-team-levels]").forEach(button => button.addEventListener("click", () => editCoachTeamLevels(button.dataset.teamLevels, (teams || []).find(team => team.id === button.dataset.teamLevels)?.rider_levels)));
   document.querySelectorAll("[data-archive-team]").forEach(button => button.addEventListener("click", () => archiveCoachTeam(button.dataset.archiveTeam)));
   document.querySelectorAll("[data-athlete-team]").forEach(select => select.addEventListener("change", () => moveAthleteToTeam(select.dataset.athleteTeam, select.value)));
 }
@@ -17425,6 +17803,18 @@ async function renameCoachTeam(teamId) {
   const { error } = await client.from("coach_teams").update({ name: name.trim(), updated_at: new Date().toISOString() }).eq("id", teamId).eq("coach_id", state.user.id);
   if (error) return notify(messageFrom(error), "error");
   notify("Team renamed.");
+  await renderTeams();
+}
+
+async function editCoachTeamLevels(teamId, currentLevels) {
+  const current = (Array.isArray(currentLevels) && currentLevels.length ? currentLevels : DEFAULT_RIDER_LEVELS).join(", ");
+  const answer = window.prompt("Rider levels for this team, best first, separated by commas (up to 8)", current);
+  if (answer === null) return;
+  const levels = [...new Set(answer.split(",").map((level) => level.trim().slice(0, 40)).filter(Boolean))];
+  if (!levels.length || levels.length > 8) return notify("Enter between 1 and 8 levels, separated by commas.", "error");
+  const { error } = await client.from("coach_teams").update({ rider_levels: levels, updated_at: new Date().toISOString() }).eq("id", teamId).eq("coach_id", state.user.id);
+  if (error) return notify(messageFrom(error), "error");
+  notify("Team levels saved.");
   await renderTeams();
 }
 
@@ -17678,23 +18068,36 @@ async function renderStudentProfile() {
   view.innerHTML = `
     ${riderProfileSelectorHtml(roster, athlete.id)}
     <div class="page-head student-profile-head"><div><div class="eyebrow">Rider overview</div><h1>${escapeHtml(athlete.display_name)}</h1><p>The important progress first. Open a section below only when you need to manage it.</p></div><div class="actions"><button class="secondary-btn" data-preview-view="studentPreview" type="button">Student View</button><button class="secondary-btn" data-preview-view="parentPreview" type="button">Parent View</button><button class="secondary-btn" type="button" id="back-to-students">All students</button></div></div>
-    <section class="panel athlete-profile-hero">
-      ${avatarHtml(athlete, "profile-avatar-large")}
-      <div><div class="panel-title">${escapeHtml(athlete.display_name)}</div><div class="panel-meta">${escapeHtml(groupLabelList(athleteGroups))} · Daily Tricks completed this week: ${dailyDone}/7 · ${escapeHtml(spinDirectionLabels[athlete.spin_direction] || "Spin not set")}${athlete.favourite_trick ? ` · Favourite: ${escapeHtml(athlete.favourite_trick)}` : ""}</div></div>
-      <form id="avatar-form" class="avatar-form"><input id="avatar-file" name="avatar" type="file" accept="image/*" hidden><button class="secondary-btn" type="button" id="choose-avatar">Upload / change picture</button><button class="danger-btn" type="button" id="remove-avatar">Remove picture</button></form>
+    <section class="panel athlete-profile-hero rider-hero">
+      <div class="rider-hero-photo">
+        ${avatarHtml(athlete, "profile-avatar-large")}
+        <details class="rider-photo-menu"><summary aria-label="Change rider picture" title="Change picture">✎</summary>
+          <form id="avatar-form" class="avatar-form"><input id="avatar-file" name="avatar" type="file" accept="image/*" hidden><button class="secondary-btn compact-btn" type="button" id="choose-avatar">Upload / change picture</button><button class="danger-btn compact-btn" type="button" id="remove-avatar">Remove picture</button></form>
+        </details>
+      </div>
+      <div class="rider-hero-main">
+        <div class="panel-title">${escapeHtml(athlete.display_name)}</div>
+        <div class="rider-hero-tags">
+          ${athlete.riderLevel ? `<span class="rider-tag rider-tag-level">${escapeHtml(athlete.riderLevel)}</span>` : ""}
+          ${athleteGroups.map((groupId) => `<span class="rider-tag">${escapeHtml(coachGroupLabel(groupId))}</span>`).join("")}
+          ${athlete.spin_direction ? `<span class="rider-tag">${escapeHtml(spinDirectionLabels[athlete.spin_direction] || "")}</span>` : ""}
+          ${athlete.favourite_trick ? `<span class="rider-tag">Fav: ${escapeHtml(athlete.favourite_trick)}</span>` : ""}
+        </div>
+      </div>
     </section>
-    <section class="student-profile-primary-actions" aria-label="Training list actions">
-      <button class="secondary-btn recovery-access-toggle" type="button" id="manage-rider-recovery">Recovery & check-ins</button>
-      <button class="primary-btn" type="button" id="edit-current-list">Edit current list</button>
-      <button class="secondary-btn next-week-list-btn" type="button" id="schedule-next-week-list">Schedule next week's list</button>
-      ${template ? `<button class="secondary-btn" type="button" id="import-monday-plan">Load Monday plan</button>` : ""}
-    </section>
-    ${dailyFeatureHosts(athlete.id)}
     <section class="student-profile-summary" aria-label="Rider progress summary">
       <article><span>Weekly points</span><strong ${pointsReceiptAttributes(athlete.id)}>${Number(weeklyRow?.weekly_points || 0)}</strong></article>
       <article><span>Daily days</span><strong>${dailyDone}/7</strong></article>
       <article><span>Weekly sheet</span><strong>${completedWeekly}/${assignedWeekly}</strong></article>
     </section>
+    <section class="student-profile-primary-actions rider-actions" aria-label="Training list actions">
+      <button class="primary-btn" type="button" id="edit-current-list">Edit current list</button>
+      <button class="secondary-btn next-week-list-btn" type="button" id="schedule-next-week-list">Schedule next week</button>
+      <button class="secondary-btn recovery-access-toggle" type="button" id="manage-rider-recovery">Recovery & check-ins</button>
+      ${template ? `<button class="secondary-btn" type="button" id="import-monday-plan">Load Monday plan</button>` : ""}
+    </section>
+    <div data-year-goals-coach></div>
+    ${dailyFeatureHosts(athlete.id)}
     <section class="panel"><div class="panel-head"><div><div class="panel-title">Rider profile details</div><div class="panel-meta">Visible on their public rider profile</div></div></div>
       <form id="coach-athlete-profile-form" class="two-col-form">
         <div class="field"><label for="coach-athlete-spin">Spin Direction</label><select id="coach-athlete-spin" name="spinDirection"><option value="" ${!athlete.spin_direction ? "selected" : ""}>Not set</option><option value="left" ${athlete.spin_direction === "left" ? "selected" : ""}>Left spin</option><option value="right" ${athlete.spin_direction === "right" ? "selected" : ""}>Right spin</option><option value="both" ${athlete.spin_direction === "both" ? "selected" : ""}>Both ways</option><option value="not_sure" ${athlete.spin_direction === "not_sure" ? "selected" : ""}>Not sure yet</option></select></div>
@@ -17732,6 +18135,7 @@ async function renderStudentProfile() {
   bindRiderProfileSelector();
   document.querySelector("#back-to-students").addEventListener("click", () => navigate("crew"));
   document.querySelector("#manage-rider-recovery")?.addEventListener("click", () => navigate("recovery"));
+  window.JKCYearGoals?.mountCoach({ element: document.querySelector("[data-year-goals-coach]"), client, athleteId: athlete.id, athleteName: firstName(athlete), notify });
   document.querySelector("#edit-current-list")?.addEventListener("click", () => {
     const editor = document.querySelector('[data-profile-panel="student plan builder"]');
     if (!editor) return;
@@ -19214,7 +19618,7 @@ async function submitHelpRequest(event) {
   if (!video?.size) return notify("Upload a trick video first.", "error");
   if (!supportedHelpVideoFile(video)) return notify("Choose an MP4, MOV, M4V, WebM or phone video file.", "error");
   if (video.size > RIDER_VIDEO_MAX_BYTES) return notify("Trim the video below 50MB before sending it.", "error");
-  if (!question) return notify("Tell Coach JK what you want checked in the clip.", "error");
+  if (!question) return notify(("Tell " + coachName() + " what you want checked in the clip."), "error");
   const signature = helpUploadDraftSignature(video, question);
   const button = formElement.querySelector("button");
   formElement.dataset.submitting = "true";
@@ -19282,7 +19686,7 @@ async function submitHelpRequest(event) {
       return;
     }
     clearHelpVideoPreview();
-    notify("Video sent privately to Coach JK.");
+    notify(("Video sent privately to " + coachName() + "."));
     if (state.view === originatingView && state.view === "coaching") await renderAthleteCoaching();
     else if (state.view === originatingView && state.view === "home") await renderAthleteHome();
   } catch (error) {
@@ -19303,7 +19707,7 @@ async function submitHelpRequest(event) {
       if (formElement._helpSubmission === submission) delete formElement._helpSubmission;
     }
     button.disabled = false;
-    button.textContent = "Send video to Coach JK";
+    button.textContent = ("Send video to " + coachName() + "");
   }
 }
 
@@ -19362,7 +19766,11 @@ async function replyToHelpRequest(event) {
   const selectedFile = form.get("video");
   const file = selectCoachReplyVideoFile(selectedFile, recordedReply);
   const usesRecordedReply = Boolean(recordedReply && file === recordedReply.file);
-  const comment = String(form.get("comment") || "").trim();
+  const noteFrom = (draft) => {
+    const subject = String(draft.get("subject") || "").trim(), note = String(draft.get("comment") || "").trim();
+    return subject && note ? `${subject} — ${note}` : subject || note;
+  };
+  const comment = noteFrom(form);
   if (!comment && !file?.size) return notify("Add a written reply, video reply, or both.", "error");
   if (file?.size && !supportedHelpVideoFile(file)) return notify("Choose an MP4, MOV, M4V, WebM or phone video file.", "error");
   if (file?.size > COACH_VIDEO_MAX_BYTES) return notify("Choose a video reply under 50MB.", "error");
@@ -19424,7 +19832,7 @@ async function replyToHelpRequest(event) {
     if (submission.upload?.path) releaseVideoReviewMedia(requestId);
     const currentDraft = new FormData(formElement);
     const currentFile = selectCoachReplyVideoFile(currentDraft.get("video"), state.videoReviewRecordedReplies.get(requestId));
-    keepNewDraft = submission.signature !== helpUploadDraftSignature(currentFile, String(currentDraft.get("comment") || "").trim());
+    keepNewDraft = submission.signature !== helpUploadDraftSignature(currentFile, noteFrom(currentDraft));
     if (keepNewDraft) {
       notify("Your previous feedback was sent. Your new edits are still here; send them when ready.");
       return;
@@ -19435,7 +19843,10 @@ async function replyToHelpRequest(event) {
       if (staleReplyError) console.warn("Could not remove the previous coach video reply.", staleReplyError);
     }
     notify(usesRecordedReply ? "Recorded review saved and sent to the rider." : "Coach feedback sent to the rider.");
-    if (state.view === originatingView && originatingView === "videoReviews") await renderVideoReviews();
+    if (state.view === originatingView && originatingView === "videoReviews") {
+      if (state.videoReviewActiveRequestId === requestId) state.videoReviewActiveRequestId = "";
+      await renderVideoReviews();
+    }
     else if (state.view === originatingView && originatingView === "student") await renderStudentProfile();
   } catch (error) {
     if (submission?.upload?.path && !committed && (!submission.writeAttempted || writeRejected)) {
@@ -19500,7 +19911,7 @@ function coachReviewQueueItemHtml(request) {
     <i class="coach-review-queue-rail" aria-hidden="true"></i>
     ${avatarHtml(athlete)}
     <span><strong>${escapeHtml(athlete.display_name)}</strong><small>${escapeHtml(request.question || "Video review")}</small><em>${dateLabel(request.created_at)} · ${videoSizeLabel(request.video_size_bytes)}</em></span>
-    <b class="coach-review-status status-${escapeHtml(status)}">${escapeHtml(status === "open" ? "New" : status)}</b>
+    <b class="coach-review-status status-${escapeHtml(status)}">${state.videoReviewRecordedReplies?.has(request.id) ? "Unsent recording" : escapeHtml(status === "open" ? "New" : status)}</b>
   </button>`;
 }
 
@@ -19534,23 +19945,27 @@ function coachReviewWorkspaceHtml(request) {
         <label class="secondary-btn compact-btn coach-review-reference-upload"><span data-review-reference-upload-label>${comparison ? "Replace clip" : "+ Add second clip"}</span><input id="coach-review-reference-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,video/*" aria-label="Choose second video clip"></label>
         <button class="secondary-btn compact-btn coach-review-reference-remove" type="button" data-review-reference-remove aria-label="Remove reference clip" ${comparison ? "" : "hidden"}>Remove</button>
         <button class="secondary-btn compact-btn" type="button" data-review-fullscreen aria-expanded="false" aria-controls="coach-review-player">Expand</button>
+        <button class="secondary-btn compact-btn coach-review-reply-open" type="button" data-review-open-sheet hidden>${recordedReply ? "Send ›" : "Reply ›"}</button>
       </div>
     </header>
+    <p class="coach-review-studio-caption"><strong>${escapeHtml(athlete.display_name)}</strong> ${escapeHtml(request.question || "Please review this attempt.")}</p>
     <div class="coach-review-views ${comparison ? "has-reference" : ""}" id="coach-review-views">
       <div class="coach-review-stage" id="coach-review-stage">
         <video id="coach-review-video" src="${escapeHtml(riderVideoUrl)}" crossorigin="anonymous" playsinline preload="auto" aria-label="Rider clip"></video>
         <canvas id="coach-review-canvas" class="coach-review-canvas ${state.videoReviewDrawEnabled ? "drawing" : ""}" aria-label="Video drawing layer"></canvas>
         <div class="coach-review-stage-label"><span>Rider clip</span><strong id="coach-review-speed-label">1×</strong></div>
+        <button class="coach-review-zoom-reset" type="button" data-review-zoom-reset hidden>Reset</button>
       </div>
       <div class="coach-review-stage coach-review-reference-stage" id="coach-review-reference-stage" ${comparison ? "" : "hidden"}>
-        <video id="coach-review-reference-video" ${comparison ? `src="${escapeHtml(comparison.url)}"` : ""} muted playsinline preload="metadata" aria-label="Reference clip"></video>
+        <video id="coach-review-reference-video" ${comparison ? `src="${escapeHtml(comparison.url)}"` : ""} muted playsinline preload="auto" aria-label="Reference clip"></video>
         <canvas id="coach-review-reference-canvas" class="coach-review-canvas ${state.videoReviewDrawEnabled ? "drawing" : ""}" aria-label="Reference clip drawing layer"></canvas>
         <div class="coach-review-stage-label"><span>Reference clip</span></div>
+        <button class="coach-review-zoom-reset" type="button" data-review-zoom-reset hidden>Reset</button>
       </div>
     </div>
     <div class="coach-review-playback" aria-label="Video playback controls">
       <div class="coach-review-timeline">
-        <input id="coach-review-scrubber" type="range" min="0" max="1000" value="0" aria-label="Video timeline">
+        <div class="coach-review-scrub-wrap"><output id="coach-review-bubble" class="coach-review-bubble" for="coach-review-scrubber" aria-hidden="true">0:00.00</output><input id="coach-review-scrubber" type="range" min="0" max="1000" value="0" aria-label="Video timeline"></div>
         <time id="coach-review-time">0:00.00 / 0:00</time>
       </div>
       <div class="coach-review-transport">
@@ -19559,19 +19974,22 @@ function coachReviewWorkspaceHtml(request) {
           <button class="coach-review-play" type="button" data-review-play>Play</button>
           <button type="button" data-review-step="1" aria-label="Next frame">Frame ›</button>
         </div>
-        <div class="coach-review-speed-row" role="group" aria-label="Playback speed">${[1, 0.5, 0.25, 0.125].map((speed) => `<button class="${speed === 1 ? "active" : ""}" type="button" data-review-speed="${speed}" aria-pressed="${speed === 1}" aria-label="${speed} times speed">${speed === 1 ? "1×" : speed === 0.5 ? "½×" : speed === 0.25 ? "¼×" : "⅛×"}</button>`).join("")}</div>
+        <div class="coach-review-speed-row" role="group" aria-label="Playback speed"><button type="button" class="coach-review-loop" data-review-loop aria-pressed="false" aria-label="Loop clip" title="Loop">↻</button>${[2, 1.5, 1.25, 1, 0.5, 0.25, 0.125].map((speed) => `<button class="${speed === 1 ? "active" : ""}" type="button" data-review-speed="${speed}" aria-pressed="${speed === 1}" aria-label="${speed} times speed">${({ 0.5: "½×", 0.25: "¼×", 0.125: "⅛×" })[speed] || `${speed}×`}</button>`).join("")}</div>
+        <button type="button" class="coach-review-quick-record" data-review-quick-record data-state="idle" aria-label="Record review" title="Record review" hidden><span class="coach-review-quick-record-dot" aria-hidden="true"></span><time data-review-quick-record-time>REC</time></button>
         <label class="coach-review-frame-rate">Frame rate<select id="coach-review-frame-rate" aria-label="Frame step rate">${[24, 25, 30, 50, 60, 120].map(fps => `<option value="${fps}" ${fps === (comparison?.frameRate || 30) ? "selected" : ""}>${fps} fps</option>`).join("")}</select></label>
       </div>
       <div class="coach-review-link-row" ${comparison ? "" : "hidden"}>
         <button type="button" class="secondary-btn compact-btn" data-review-link aria-pressed="${Boolean(comparison?.linked)}">${comparison?.linked ? "Unlink clips" : "Link frames"}</button>
         <span data-review-link-status role="status">${comparison?.linked ? "Linked playback" : "Pause both clips on the same moment."}</span>
+        <button type="button" class="secondary-btn compact-btn" data-review-overlay aria-pressed="${Boolean(state.videoReviewOverlay)}">${state.videoReviewOverlay ? "Side by side" : "Overlay clips"}</button>
+        <label class="coach-review-overlay-fade" ${state.videoReviewOverlay ? "" : "hidden"}>Fade<input type="range" min="10" max="90" value="${Math.round((state.videoReviewOverlayOpacity || 0.5) * 100)}" data-review-overlay-opacity aria-label="Second clip fade"></label>
       </div>
     </div>
     <details class="coach-review-reference-controls" ${comparison ? (comparison.linked ? "" : "open") : "hidden"}>
       <summary>Align reference clip</summary>
       <div class="coach-review-reference-body">
         <span class="coach-review-reference-name" data-review-reference-name>${escapeHtml(comparison?.name || "Reference clip")}</span>
-        <label for="coach-review-reference-scrubber">Reference position <output id="coach-review-reference-time">0:00.00</output></label>
+        <label for="coach-review-reference-scrubber"><span>Reference position</span> <output id="coach-review-reference-time">0:00.00</output></label>
         <input id="coach-review-reference-scrubber" type="range" min="0" max="1000" value="0" aria-label="Reference clip timeline for alignment">
         <div class="coach-review-reference-buttons"><button type="button" data-review-reference-step="-1" aria-label="Previous frame in reference clip">‹ Frame</button><button type="button" data-review-reference-play>Play reference</button><button type="button" data-review-reference-step="1" aria-label="Next frame in reference clip">Frame ›</button></div>
         <p class="coach-review-compare-private">The reference clip stays on this device. Record your review to send both views.</p>
@@ -19579,21 +19997,24 @@ function coachReviewWorkspaceHtml(request) {
     </details>
     <div class="coach-review-tool-deck">
       <div class="coach-review-analysis-tools" role="group" aria-label="On-screen drawing tools">
-        <button class="coach-review-draw-toggle ${state.videoReviewDrawEnabled ? "active" : ""}" type="button" data-review-draw-toggle aria-pressed="${state.videoReviewDrawEnabled}">${state.videoReviewDrawEnabled ? "Drawing on" : "Draw"}</button>
-        <button class="${state.videoReviewDrawTool === "pen" ? "active" : ""}" type="button" data-review-draw-tool="pen" aria-pressed="${state.videoReviewDrawTool === "pen"}">Pen</button>
-        <button class="${state.videoReviewDrawTool === "line" ? "active" : ""}" type="button" data-review-draw-tool="line" aria-pressed="${state.videoReviewDrawTool === "line"}">Line</button>
-        <button class="${state.videoReviewDrawTool === "arrow" ? "active" : ""}" type="button" data-review-draw-tool="arrow" aria-pressed="${state.videoReviewDrawTool === "arrow"}">Arrow</button>
+        <button class="coach-review-draw-toggle ${state.videoReviewDrawEnabled ? "active" : ""}" type="button" data-review-draw-toggle aria-pressed="${state.videoReviewDrawEnabled}">${state.videoReviewDrawEnabled ? "Draw on" : "Draw"}</button>
+        <button class="${state.videoReviewDrawTool === "pen" ? "active" : ""}" type="button" data-review-draw-tool="pen" aria-pressed="${state.videoReviewDrawTool === "pen"}" aria-label="Pen" title="Pen">✎</button>
+        <button class="${state.videoReviewDrawTool === "line" ? "active" : ""}" type="button" data-review-draw-tool="line" aria-pressed="${state.videoReviewDrawTool === "line"}" aria-label="Line" title="Line">／</button>
+        <button class="${state.videoReviewDrawTool === "arrow" ? "active" : ""}" type="button" data-review-draw-tool="arrow" aria-pressed="${state.videoReviewDrawTool === "arrow"}" aria-label="Arrow" title="Arrow">↗</button>
+        ${[["circle", "Circle", "◯"], ["box", "Box", "▢"], ["text", "Text", "Aa"], ["timer", "Stopwatch", "⏱"]].map(([tool, label, icon]) => `<button class="${state.videoReviewDrawTool === tool ? "active" : ""}" type="button" data-review-draw-tool="${tool}" aria-pressed="${state.videoReviewDrawTool === tool}" aria-label="${label}" title="${label}">${icon}</button>`).join("")}
+        <span class="coach-review-colour-dots" role="group" aria-label="Drawing colours">${["#ff3b30", "#ffd60a", "#30d158", "#20e3c3", "#0a84ff", "#ffffff"].map((colour) => `<button type="button" class="coach-review-colour-dot" data-review-colour-dot="${colour}" style="--dot:${colour}" aria-label="Colour ${colour}" aria-pressed="${String(state.videoReviewDrawColor).toLowerCase() === colour}"></button>`).join("")}</span>
         <label class="coach-review-colour"><input type="color" value="${escapeHtml(state.videoReviewDrawColor)}" aria-label="Drawing colour" data-review-draw-colour></label>
-        <button type="button" data-review-draw-undo>Undo</button>
-        <button type="button" data-review-draw-clear>Clear</button>
+        <button type="button" data-review-draw-undo aria-label="Undo" title="Undo">↶</button>
+        <button type="button" data-review-draw-clear aria-label="Clear drawings" title="Clear drawings">🗑</button>
       </div>
     </div>
     </section>
     ${recorderPanel}` : `<div class="coach-review-load-stage">
       <strong>Load ${escapeHtml(athleteFirstName)}’s clip</strong>
       <button class="primary-btn" type="button" data-load-help-video="${request.id}" data-coach-analysis="1">Open review player</button>
+      <button class="secondary-btn compact-btn coach-review-studio-back" type="button" data-review-studio-close>← Back to clips</button>
     </div>`;
-  const savedReply = hasSavedReply ? `<div class="coach-review-saved-reply"><strong>Feedback already sent</strong>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : ""}${coachVideoUrl ? `<video class="help-video" src="${escapeHtml(coachVideoUrl)}" controls playsinline preload="metadata"></video>` : ""}</div>` : "";
+  const savedReply = hasSavedReply ? `<div class="coach-review-saved-reply"><strong>Feedback already sent</strong>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : ""}${coachVideoUrl ? `<video class="help-video" src="${escapeHtml(coachVideoUrl)}" controls playsinline preload="metadata"></video><button class="secondary-btn compact-btn" type="button" data-save-help-video="${request.id}" data-save-kind="coach" data-save-name="${escapeHtml(`${athlete.display_name || "rider"}-coaching-review`)}">Save coaching video</button>` : ""}</div>` : "";
   return `<section class="coach-review-workspace" aria-label="Rider video analysis workspace">
     <header class="coach-review-workspace-head">
       <div class="person">${avatarHtml(athlete)}<div class="person-name"><div class="eyebrow">Private rider review</div><strong>${escapeHtml(athlete.display_name)}</strong><small>Submitted ${dateLabel(request.created_at)} · ${videoSizeLabel(request.video_size_bytes)} ${escapeHtml(videoFormat)}</small></div></div>
@@ -19606,9 +20027,12 @@ function coachReviewWorkspaceHtml(request) {
         <div class="coach-review-editor-footer"><span>Private · only you and ${escapeHtml(athleteFirstName)}</span><div class="video-actions">${originalRiderVideoUrl ? `<a class="secondary-btn compact-btn" href="${escapeHtml(originalRiderVideoUrl)}" target="_blank" rel="noopener">Original</a>` : ""}<button class="secondary-btn compact-btn" type="button" data-save-help-video="${request.id}" data-save-name="${escapeHtml(saveName)}">Download</button></div></div>
       </div>
       <aside class="coach-review-feedback">
+        <button class="coach-review-sheet-close" type="button" data-review-close-sheet aria-label="Back to the video">✕</button>
         <h3>Feedback for ${escapeHtml(athleteFirstName)}</h3>
+        ${recordedReply ? `<div class="coach-review-sheet-recording"><video src="${escapeHtml(recordedReply.url)}" controls playsinline preload="metadata"></video><div><strong>Your recorded review</strong><small>${videoReviewTimeLabel(recordedReply.durationSeconds)} · ${videoSizeLabel(recordedReply.file?.size)}</small><span><button class="secondary-btn compact-btn" type="button" data-review-sheet-save="${request.id}">Save video</button><button class="secondary-btn compact-btn" type="button" data-review-sheet-rerecord>Record again</button><button class="secondary-btn compact-btn" type="button" data-review-sheet-remove="${request.id}">Delete</button></span></div></div>` : ""}
         ${savedReply}
         <form class="reply-form" data-help-reply="${request.id}">
+          <div class="field coach-review-subject-field"><label for="central-subject-${request.id}">Subject</label><input id="central-subject-${request.id}" name="subject" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Barspin timing"></div>
           <div class="field"><label for="central-reply-${request.id}">Your coaching note</label><textarea id="central-reply-${request.id}" name="comment" placeholder="Try this next run: eyes through the turn, then drive the outside shoulder...">${escapeHtml(request.coach_comment || "")}</textarea></div>
           <details class="coach-review-alt-reply"><summary>${recordedReply ? "Replace recorded review" : "Attach a separate reply video"}</summary><div class="field"><label for="central-reply-video-${request.id}">Video file</label><input id="central-reply-video-${request.id}" name="video" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,video/*"><small>${recordedReply ? "Your studio recording is ready. A file selected here will replace it." : "Optional · up to 50 MB."}</small></div></details>
           <button class="primary-btn wide coach-review-send" type="submit">${recordedReply ? `Send review to ${escapeHtml(athleteFirstName)} →` : `Send feedback to ${escapeHtml(athleteFirstName)} →`}</button>
@@ -19776,6 +20200,7 @@ function bindCoachReviewComparison(refreshCanvas) {
     state.videoReviewComparisons.set(requestId, comparison);
     reference.src = comparison.url;
     reference.muted = true;
+    reference.load();
     showReference(comparison);
     fileInput.value = "";
     refresh();
@@ -19806,10 +20231,18 @@ function bindCoachReviewComparison(refreshCanvas) {
   reference.addEventListener("loadedmetadata", () => {
     if (!current()) return;
     const comparison = activeCoachReviewComparison();
+    // iPhone paints nothing until a frame is decoded: nudge the clip so its first frame shows.
+    if (comparison && !comparison.referenceTime && reference.paused) {
+      const shown = comparison.url;
+      const settle = () => { if (activeCoachReviewComparison()?.url !== shown || comparison.linked || comparison.playingWanted) return; reference.pause(); if (reference.currentTime < 0.3) reference.currentTime = 0.001; refresh(); };
+      try { reference.currentTime = 0.001; } catch (_) {}
+      if (reference.readyState < 2) Promise.resolve(reference.play()).then(settle, () => {});
+    }
     if (comparison?.referenceTime) reference.currentTime = Math.min(reference.duration, comparison.referenceTime);
     if (comparison?.riderTime) video.currentTime = Math.min(video.duration || comparison.riderTime, comparison.riderTime);
     refresh();
   });
+  reference.addEventListener("loadeddata", () => { if (current()) refresh(); });
   reference.addEventListener("timeupdate", () => { if (!current()) return; const comparison = activeCoachReviewComparison(); if (comparison) comparison.referenceTime = reference.currentTime; updateCoachReviewComparisonUi(); });
   reference.addEventListener("play", updateCoachReviewComparisonUi);
   reference.addEventListener("pause", updateCoachReviewComparisonUi);
@@ -19927,7 +20360,7 @@ function resetVideoReviewPrivateState() {
   state.videoReviewDrawings.clear();
   state.runVideoReviewReturn = null;
   state.videoReviewActiveRequestId = "";
-  state.videoReviewStatus = "all";
+  state.videoReviewStatus = "new";
   state.videoReviewRider = "all";
   state.videoReviewSearch = "";
   state.videoReviewSearchTimer = null;
@@ -19977,6 +20410,36 @@ function drawCoachReviewShape(context, drawing, width, height) {
   }
   const start = point(points[0]);
   const end = point(points[points.length - 1]);
+  if (drawing.tool === "text" || drawing.tool === "timer") {
+    let label = String(drawing.text || "");
+    if (drawing.tool === "timer") {
+      const now = Number(document.querySelector("#coach-review-video")?.currentTime || 0);
+      const elapsed = Math.max(0, now - Number(drawing.start || 0));
+      label = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${(elapsed % 60).toFixed(3).padStart(6, "0")}`;
+    }
+    if (!label) return;
+    const size = Math.max(14, Math.round(width * 0.045));
+    context.font = `${drawing.tool === "timer" ? "700" : "800"} ${size}px ${drawing.tool === "timer" ? "ui-monospace, Menlo, monospace" : "sans-serif"}`;
+    context.textBaseline = "middle";
+    const textWidth = context.measureText(label).width;
+    const padX = size * 0.4, boxHeight = size * 1.5;
+    const x = Math.min(Math.max(0, start.x), Math.max(0, width - textWidth - padX * 2));
+    const y = Math.min(Math.max(boxHeight / 2, start.y), height - boxHeight / 2);
+    context.fillStyle = "rgba(0, 0, 0, 0.62)";
+    context.fillRect(x, y - boxHeight / 2, textWidth + padX * 2, boxHeight);
+    context.fillStyle = drawing.tool === "timer" ? "#ffffff" : (drawing.color || "#20e3c3");
+    context.fillText(label, x + padX, y);
+    return;
+  }
+  if (drawing.tool === "circle" || drawing.tool === "box") {
+    const left = Math.min(start.x, end.x), top = Math.min(start.y, end.y);
+    const boxWidth = Math.abs(end.x - start.x), boxHeight = Math.abs(end.y - start.y);
+    context.beginPath();
+    if (drawing.tool === "box") context.rect(left, top, boxWidth, boxHeight);
+    else context.ellipse(left + boxWidth / 2, top + boxHeight / 2, Math.max(1, boxWidth / 2), Math.max(1, boxHeight / 2), 0, 0, Math.PI * 2);
+    context.stroke();
+    return;
+  }
   context.beginPath();
   context.moveTo(start.x, start.y);
   context.lineTo(end.x, end.y);
@@ -20039,21 +20502,47 @@ function paintCoachReviewRecordingFrame(session) {
   context.fillStyle = "#000";
   context.fillRect(0, 0, outputCanvas.width, outputCanvas.height);
   const clipRects = { rider: { x: 0, y: 0, width: outputCanvas.width, height: outputCanvas.height } };
-  if (referenceVideo) {
+  // Draw a clip into its rectangle with the coach's zoom/position, cropped to the given area.
+  const paintClip = (video, view, rect, area) => {
+    const zoom = state.videoReviewZoom?.get(requestId)?.[view];
+    if (!zoom || (zoom.scale === 1 && !zoom.x && !zoom.y)) return context.drawImage(video, rect.x, rect.y, rect.width, rect.height);
+    const width = rect.width * zoom.scale, height = rect.height * zoom.scale;
+    context.save();
+    context.beginPath();
+    context.rect(area.x, area.y, area.width, area.height);
+    context.clip();
+    context.drawImage(video, rect.x + (rect.width - width) / 2 + zoom.x * rect.width, rect.y + (rect.height - height) / 2 + zoom.y * rect.height, width, height);
+    context.restore();
+  };
+  const whole = { x: 0, y: 0, width: outputCanvas.width, height: outputCanvas.height };
+  if (referenceVideo && state.videoReviewOverlay) {
+    const fit = (video, view) => {
+      const scale = Math.min(outputCanvas.width / video.videoWidth, outputCanvas.height / video.videoHeight);
+      const width = video.videoWidth * scale, height = video.videoHeight * scale;
+      const rect = { x: (outputCanvas.width - width) / 2, y: (outputCanvas.height - height) / 2, width, height };
+      paintClip(video, view, rect, whole);
+      return rect;
+    };
+    clipRects.rider = fit(sourceVideo, "rider");
+    context.save();
+    context.globalAlpha = Math.min(0.9, Math.max(0.1, Number(state.videoReviewOverlayOpacity || 0.5)));
+    fit(referenceVideo, "reference");
+    context.restore();
+  } else if (referenceVideo) {
     const gap = 12, half = (outputCanvas.width - gap * 3) / 2;
-    const contain = (video, left) => {
+    const contain = (video, left, view) => {
       const scale = Math.min(half / video.videoWidth, (outputCanvas.height - 64) / video.videoHeight);
       const width = video.videoWidth * scale, height = video.videoHeight * scale;
       const rect = { x: left + (half - width) / 2, y: 52 + (outputCanvas.height - 64 - height) / 2, width, height };
-      context.drawImage(video, rect.x, rect.y, width, height);
+      paintClip(video, view, rect, { x: left, y: 52, width: half, height: outputCanvas.height - 64 });
       return rect;
     };
-    clipRects.rider = contain(sourceVideo, gap);
-    clipRects.reference = contain(referenceVideo, gap * 2 + half);
+    clipRects.rider = contain(sourceVideo, gap, "rider");
+    clipRects.reference = contain(referenceVideo, gap * 2 + half, "reference");
     context.fillStyle = "#eaf4f8"; context.font = "600 20px sans-serif"; context.textBaseline = "top";
     context.fillText("Rider clip", gap + 8, 16);
     context.fillText("Second view", gap * 2 + half + 8, 16);
-  } else if (sourceVideo.readyState >= 2) context.drawImage(sourceVideo, 0, 0, outputCanvas.width, outputCanvas.height);
+  } else if (sourceVideo.readyState >= 2) paintClip(sourceVideo, "rider", whole, whole);
   const drawings = state.videoReviewDrawings.get(requestId) || [];
   const draft = state.videoReviewActiveRequestId === requestId ? state.videoReviewDraftDrawing : null;
   for (const [view, rect] of Object.entries(clipRects)) {
@@ -20380,7 +20869,13 @@ function updateCoachReviewPlayerUi() {
   if (!video) return;
   if (scrubber) scrubber.value = String(video.duration ? Math.round((video.currentTime / video.duration) * 1000) : 0);
   if (time) time.textContent = `${coachReviewFrameTime(video.currentTime)} / ${videoReviewTimeLabel(video.duration)}`;
-  if (play) play.textContent = video.paused ? "Play" : "Pause";
+  if (play) { play.textContent = video.paused ? "Play" : "Pause"; play.dataset.state = video.paused ? "paused" : "playing"; }
+  const bubble = document.querySelector("#coach-review-bubble");
+  if (bubble) {
+    bubble.textContent = coachReviewFrameTime(video.currentTime);
+    bubble.style.setProperty("--pos", String(video.duration ? Math.min(1, Math.max(0, video.currentTime / video.duration)) : 0));
+  }
+  if (activeCoachReviewDrawings().some((drawing) => drawing?.tool === "timer")) redrawCoachReviewCanvas();
 }
 
 function bindCoachVideoReviewEditor() {
@@ -20425,11 +20920,12 @@ function bindCoachVideoReviewEditor() {
       canvas.style.height = `${displayHeight}px`;
     }
     redrawCoachReviewCanvas();
+    applyZoom();
   });
   const updateExpand = () => {
     const expanded = Boolean(player && (fullscreen() === player || player.classList.contains("is-expanded")));
     if (expand) {
-      expand.textContent = expanded ? "Exit expanded view" : "⛶ Expand";
+      expand.textContent = expanded ? "✕ Close" : "⛶ Expand";
       expand.setAttribute("aria-expanded", String(expanded));
       expand.setAttribute("aria-label", expanded ? "Exit expanded view" : "Expand analysis player");
     }
@@ -20455,6 +20951,26 @@ function bindCoachVideoReviewEditor() {
       notify("This video could not play in this browser. Use Open or Download original instead.", "error");
     }
   });
+  // Small record button inside the player: it presses the main record button and mirrors its state.
+  const quickRecord = document.querySelector("[data-review-quick-record]");
+  const mainRecord = document.querySelector("[data-review-record-toggle]");
+  const recorderPanel = document.querySelector(".coach-review-recorder");
+  if (quickRecord && mainRecord && recorderPanel) {
+    quickRecord.hidden = false;
+    const mirrorRecordState = () => {
+      const recording = recorderPanel.classList.contains("is-recording");
+      const busy = !recording && (recorderPanel.classList.contains("is-finalising") || mainRecord.disabled);
+      quickRecord.dataset.state = recording ? "recording" : busy ? "busy" : "idle";
+      quickRecord.disabled = busy;
+      quickRecord.setAttribute("aria-label", recording ? "Stop recording" : "Record review");
+      const clock = quickRecord.querySelector("[data-review-quick-record-time]");
+      const label = recording ? (document.querySelector("[data-review-record-time]")?.textContent || "0:00") : busy ? "…" : "REC";
+      if (clock && clock.textContent !== label) clock.textContent = label;
+    };
+    quickRecord.addEventListener("click", () => { if (!mainRecord.disabled) mainRecord.click(); });
+    new MutationObserver(mirrorRecordState).observe(recorderPanel, { attributes: true, childList: true, characterData: true, subtree: true });
+    mirrorRecordState();
+  }
   document.querySelector("[data-review-record-toggle]")?.addEventListener("click", (event) => {
     const requestId = event.currentTarget.dataset.reviewRequest;
     if (state.videoReviewRecording?.requestId === requestId) stopCoachReviewRecording();
@@ -20480,6 +20996,15 @@ function bindCoachVideoReviewEditor() {
     if (!video.duration) return;
     seekCoachReviewVideos((Number(event.target.value || 0) / 1000) * video.duration);
   });
+  // Expanded view shows one speed button; tapping it opens the list, like a menu.
+  const speedRow = document.querySelector(".coach-review-speed-row");
+  speedRow?.addEventListener("click", (event) => {
+    const target = event.target.closest("[data-review-speed]");
+    const compact = Boolean(player && (fullscreen() === player || player.classList.contains("is-expanded")));
+    if (!target || !compact) return;
+    if (!speedRow.classList.contains("open")) { speedRow.classList.add("open"); event.stopPropagation(); return; }
+    speedRow.classList.remove("open");
+  }, true);
   document.querySelectorAll("[data-review-speed]").forEach((button) => button.addEventListener("click", () => {
     const requestedSpeed = Number(button.dataset.reviewSpeed || 1);
     try {
@@ -20498,6 +21023,7 @@ function bindCoachVideoReviewEditor() {
   }));
   expand?.addEventListener("click", async () => {
     if (!player || state.videoReviewRecording || state.videoReviewRecordingStarting) return;
+    if (player.dataset.studio === "1") return closeCoachReviewStudio();
     if (fullscreen() === player) {
       const exit = document.exitFullscreen || document.webkitExitFullscreen;
       await exit?.call(document);
@@ -20521,7 +21047,7 @@ function bindCoachVideoReviewEditor() {
     updateExpand();
   });
   player?.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || !player.classList.contains("is-expanded")) return;
+    if (event.key !== "Escape" || !player.classList.contains("is-expanded") || player.dataset.studio === "1") return;
     event.preventDefault();
     player.classList.remove("is-expanded");
     updateExpand();
@@ -20532,7 +21058,7 @@ function bindCoachVideoReviewEditor() {
     for (const pane of panes) pane.canvas.classList.toggle("drawing", state.videoReviewDrawEnabled);
     event.currentTarget.classList.toggle("active", state.videoReviewDrawEnabled);
     event.currentTarget.setAttribute("aria-pressed", String(state.videoReviewDrawEnabled));
-    event.currentTarget.textContent = state.videoReviewDrawEnabled ? "Drawing on" : "Draw";
+    event.currentTarget.textContent = state.videoReviewDrawEnabled ? "Draw on" : "Draw";
     if (state.videoReviewDrawEnabled) pauseCoachReviewVideos();
   });
   document.querySelectorAll("[data-review-draw-tool]").forEach((button) => button.addEventListener("click", () => {
@@ -20542,7 +21068,35 @@ function bindCoachVideoReviewEditor() {
       entry.setAttribute("aria-pressed", String(entry === button));
     });
   }));
-  document.querySelector("[data-review-draw-colour]")?.addEventListener("input", (event) => { state.videoReviewDrawColor = event.target.value; });
+  const markColourDots = () => document.querySelectorAll("[data-review-colour-dot]").forEach((dot) => dot.setAttribute("aria-pressed", String(dot.dataset.reviewColourDot === String(state.videoReviewDrawColor).toLowerCase())));
+  document.querySelector("[data-review-draw-colour]")?.addEventListener("input", (event) => { state.videoReviewDrawColor = event.target.value; markColourDots(); });
+  document.querySelectorAll("[data-review-colour-dot]").forEach((dot) => dot.addEventListener("click", () => {
+    state.videoReviewDrawColor = dot.dataset.reviewColourDot;
+    const picker = document.querySelector("[data-review-draw-colour]");
+    if (picker) picker.value = state.videoReviewDrawColor;
+    markColourDots();
+  }));
+  document.querySelector("[data-review-loop]")?.addEventListener("click", (event) => {
+    video.loop = !video.loop;
+    const reference = document.querySelector("#coach-review-reference-video");
+    if (reference) reference.loop = video.loop;
+    event.currentTarget.classList.toggle("active", video.loop);
+    event.currentTarget.setAttribute("aria-pressed", String(video.loop));
+  });
+  const applyOverlay = () => {
+    const views = document.querySelector("#coach-review-views");
+    const on = Boolean(state.videoReviewOverlay && activeCoachReviewComparison());
+    views?.classList.toggle("overlay-mode", on);
+    views?.style.setProperty("--overlay-opacity", String(state.videoReviewOverlayOpacity || 0.5));
+    const toggle = document.querySelector("[data-review-overlay]");
+    if (toggle) { toggle.textContent = state.videoReviewOverlay ? "Side by side" : "Overlay clips"; toggle.setAttribute("aria-pressed", String(Boolean(state.videoReviewOverlay))); }
+    const fade = document.querySelector(".coach-review-overlay-fade");
+    if (fade) fade.hidden = !state.videoReviewOverlay;
+    refreshCanvas();
+  };
+  document.querySelector("[data-review-overlay]")?.addEventListener("click", () => { state.videoReviewOverlay = !state.videoReviewOverlay; applyOverlay(); });
+  document.querySelector("[data-review-overlay-opacity]")?.addEventListener("input", (event) => { state.videoReviewOverlayOpacity = Number(event.target.value) / 100; applyOverlay(); });
+  applyOverlay();
   document.querySelector("[data-review-draw-undo]")?.addEventListener("click", () => { activeCoachReviewDrawings().pop(); redrawCoachReviewCanvas(); });
   document.querySelector("[data-review-draw-clear]")?.addEventListener("click", () => { state.videoReviewDrawings.set(state.videoReviewActiveRequestId, []); redrawCoachReviewCanvas(); });
   let activePointerId = null;
@@ -20552,6 +21106,16 @@ function bindCoachVideoReviewEditor() {
       if (!state.videoReviewDrawEnabled || event.isPrimary === false || activePointerId !== null) return;
       event.preventDefault();
       pauseCoachReviewVideos();
+      if (state.videoReviewDrawTool === "text" || state.videoReviewDrawTool === "timer") {
+        const at = coachReviewCanvasPoint(canvas, event);
+        if (state.videoReviewDrawTool === "timer") activeCoachReviewDrawings().push({ view, tool: "timer", points: [at], start: Number(video.currentTime || 0) });
+        else {
+          const text = (window.prompt("Text to show on the video", "") || "").trim().slice(0, 60);
+          if (text) activeCoachReviewDrawings().push({ view, tool: "text", color: state.videoReviewDrawColor, points: [at], text });
+        }
+        redrawCoachReviewCanvas();
+        return;
+      }
       activePointerId = event.pointerId;
       canvas.setPointerCapture?.(event.pointerId);
       state.videoReviewDraftDrawing = { view, tool: state.videoReviewDrawTool, color: state.videoReviewDrawColor, points: [coachReviewCanvasPoint(canvas, event)] };
@@ -20582,6 +21146,107 @@ function bindCoachVideoReviewEditor() {
     };
     canvas.addEventListener("pointercancel", cancelDrawing);
     canvas.addEventListener("lostpointercapture", cancelDrawing);
+  }
+  // Pinch (or scroll) to zoom and drag to move each clip, so two clips can be lined up.
+  // Zoom is stored per clip as { scale, x, y } with x/y as a fraction of the clip's shown size.
+  const zoomFor = (view, create = false) => {
+    const requestId = state.videoReviewActiveRequestId;
+    if (!state.videoReviewZoom) state.videoReviewZoom = new Map();
+    let entry = state.videoReviewZoom.get(requestId);
+    if (!entry && create) { entry = {}; state.videoReviewZoom.set(requestId, entry); }
+    if (entry && !entry[view] && create) entry[view] = { scale: 1, x: 0, y: 0 };
+    return entry?.[view] || null;
+  };
+  const shownSize = (paneVideo) => {
+    const ratio = paneVideo.videoWidth && paneVideo.videoHeight ? paneVideo.videoWidth / paneVideo.videoHeight : 1;
+    const width = Math.min(paneVideo.clientWidth, paneVideo.clientHeight * ratio) || 1;
+    return { width, height: width / ratio };
+  };
+  const clampZoom = (zoom) => {
+    zoom.scale = Math.min(6, Math.max(1, zoom.scale));
+    const limit = (zoom.scale - 1) / 2 + 0.35;
+    zoom.x = Math.min(limit, Math.max(-limit, zoom.x));
+    zoom.y = Math.min(limit, Math.max(-limit, zoom.y));
+    if (zoom.scale < 1.02 && Math.abs(zoom.x) < 0.02 && Math.abs(zoom.y) < 0.02) Object.assign(zoom, { scale: 1, x: 0, y: 0 });
+  };
+  function applyZoom() {
+    for (const pane of panes) {
+      const zoom = zoomFor(pane.view);
+      const moved = Boolean(zoom && (zoom.scale !== 1 || zoom.x || zoom.y));
+      const size = shownSize(pane.video);
+      pane.video.style.transform = moved ? `translate(${zoom.x * size.width}px, ${zoom.y * size.height}px) scale(${zoom.scale})` : "";
+      pane.stage.classList.toggle("is-zoomed", moved);
+      const reset = pane.stage.querySelector("[data-review-zoom-reset]");
+      if (reset) { reset.hidden = !moved; if (moved) reset.textContent = `${zoom.scale.toFixed(1)}× · Reset`; }
+    }
+  }
+  for (const pane of panes) {
+    const { stage, view } = pane;
+    const touches = new Map();
+    let gesture = null;
+    const local = (event) => { const box = stage.getBoundingClientRect(); return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2 }; };
+    const begin = () => {
+      const zoom = zoomFor(view, true);
+      const size = shownSize(pane.video);
+      const points = [...touches.values()];
+      const mid = points.length > 1 ? { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 } : points[0];
+      const spread = points.length > 1 ? Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) || 1 : 0;
+      gesture = { zoom, size, mid, spread, scale: zoom.scale, x: zoom.x * size.width, y: zoom.y * size.height, count: points.length };
+    };
+    const zoomAround = (zoom, size, point, startScale, startX, startY, nextScale, nextPoint) => {
+      // Keep the spot under the fingers under the fingers.
+      const anchorX = (point.x - startX) / startScale, anchorY = (point.y - startY) / startScale;
+      zoom.scale = Math.min(6, Math.max(1, nextScale));
+      zoom.x = (nextPoint.x - anchorX * zoom.scale) / size.width;
+      zoom.y = (nextPoint.y - anchorY * zoom.scale) / size.height;
+      clampZoom(zoom);
+    };
+    stage.addEventListener("pointerdown", (event) => {
+      if (event.target.closest("button")) return;
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      touches.set(event.pointerId, local(event));
+      if (touches.size === 2) {
+        // A second finger means zoom, not draw: drop any half-drawn line.
+        if (state.videoReviewDraftDrawing) { state.videoReviewDraftDrawing = null; activePointerId = null; redrawCoachReviewCanvas(); }
+        event.stopPropagation();
+        begin();
+      } else if (touches.size === 1 && !state.videoReviewDrawEnabled && zoomFor(view)?.scale > 1) begin();
+    }, true);
+    stage.addEventListener("pointermove", (event) => {
+      if (!touches.has(event.pointerId)) return;
+      touches.set(event.pointerId, local(event));
+      if (!gesture || gesture.count !== touches.size) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const points = [...touches.values()];
+      if (points.length > 1) {
+        const mid = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+        const spread = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) || 1;
+        zoomAround(gesture.zoom, gesture.size, gesture.mid, gesture.scale, gesture.x, gesture.y, gesture.scale * spread / gesture.spread, mid);
+      } else zoomAround(gesture.zoom, gesture.size, gesture.mid, gesture.scale, gesture.x, gesture.y, gesture.scale, points[0]);
+      applyZoom();
+    }, true);
+    const release = (event) => {
+      if (!touches.delete(event.pointerId)) return;
+      const wasGesture = Boolean(gesture);
+      gesture = null;
+      if (wasGesture) event.stopPropagation();
+      if (touches.size === 1 && wasGesture && !state.videoReviewDrawEnabled) begin();
+    };
+    stage.addEventListener("pointerup", release, true);
+    stage.addEventListener("pointercancel", release, true);
+    stage.addEventListener("wheel", (event) => {
+      if (!player?.classList.contains("is-expanded")) return;
+      event.preventDefault();
+      const zoom = zoomFor(view, true), size = shownSize(pane.video), point = local(event);
+      zoomAround(zoom, size, point, zoom.scale, zoom.x * size.width, zoom.y * size.height, zoom.scale * Math.exp(-event.deltaY * (event.ctrlKey ? 0.012 : 0.0022)), point);
+      applyZoom();
+    }, { passive: false });
+    stage.querySelector("[data-review-zoom-reset]")?.addEventListener("click", () => {
+      const zoom = zoomFor(view);
+      if (zoom) Object.assign(zoom, { scale: 1, x: 0, y: 0 });
+      applyZoom();
+    });
   }
   bindCoachReviewComparison(refreshCanvas);
   refreshCanvas();
@@ -20652,26 +21317,22 @@ async function renderVideoReviews() {
     return statusMatch && riderMatch && (!search || haystack.includes(search));
   });
   const newCount = requests.filter((request) => !["replied", "reviewed"].includes(request.status || "new")).length;
-  if (!filtered.some((request) => request.id === state.videoReviewActiveRequestId)) {
-    state.videoReviewActiveRequestId = (filtered.find((request) => !["replied", "reviewed"].includes(request.status || "open")) || filtered[0])?.id || "";
-  }
+  // The page is the list of clips. A clip only opens (as the full-screen studio) when the coach taps it.
+  if (!requests.some((request) => request.id === state.videoReviewActiveRequestId)) state.videoReviewActiveRequestId = "";
   if (previousActiveRequestId && previousActiveRequestId !== state.videoReviewActiveRequestId) releaseVideoReviewMedia(previousActiveRequestId);
-  const activeRequest = filtered.find((request) => request.id === state.videoReviewActiveRequestId) || null;
+  const activeRequest = requests.find((request) => request.id === state.videoReviewActiveRequestId) || null;
   const runReturn = state.runVideoReviewReturn;
   const canReturnToRun = runReturn && state.runBuilder === runReturn.builder;
-  const activeReviewHtml = activeRequest
-    ? coachReviewWorkspaceHtml(activeRequest)
-    : `<div class="empty compact-empty">No videos match those filters.</div>`;
+  const activeReviewHtml = activeRequest ? coachReviewWorkspaceHtml(activeRequest) : "";
   document.querySelector("#view").innerHTML = `
     <header class="video-review-hero">
       <div><h1>Video <span>analysis</span></h1><p>${newCount} ${newCount === 1 ? "clip needs" : "clips need"} a reply</p></div>
       <div class="video-review-header-actions">
         ${canReturnToRun ? '<button class="secondary-btn compact-btn" type="button" data-review-return-run>← Back to run</button>' : ""}
-        <a class="secondary-btn compact-btn video-review-queue-link" href="#video-review-queue">Choose clip</a>
       </div>
     </header>
-    <section class="coach-review-console">
-      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>Incoming clips</span><strong>Choose a rider</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}<div class="coach-review-queue-list">${filtered.length ? filtered.map(coachReviewQueueItemHtml).join("") : `<div class="empty compact-empty">Nothing waiting.</div>`}</div></aside>
+    <section class="coach-review-console ${activeRequest ? "has-active" : "list-only"}">
+      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>${state.videoReviewStatus === "new" ? "Waiting on you" : "Clips"}</span><strong>Tap a clip to review</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}<div class="coach-review-queue-list">${filtered.length ? filtered.map(coachReviewQueueItemHtml).join("") : `<div class="empty compact-empty">${state.videoReviewStatus === "new" ? "All caught up. Nothing is waiting on a reply." : "No videos match those filters."}</div>`}</div></aside>
       <div class="coach-review-active">${activeReviewHtml}</div>
     </section>`;
   document.querySelector("[data-review-return-run]")?.addEventListener("click", async () => {
@@ -20711,14 +21372,12 @@ async function renderVideoReviews() {
     const userId = state.user?.id;
     disableStaleCoachReviewRecordButton();
     state.videoReviewActiveRequestId = requestId;
+    state.videoReviewAutoLoadId = "";
     if (previousRequestId && previousRequestId !== requestId) releaseVideoReviewMedia(previousRequestId);
     state.videoReviewDrawEnabled = false;
     state.videoReviewDraftDrawing = null;
+    button.classList.add("is-opening");
     await renderVideoReviews();
-    if (state.view === "videoReviews" && state.user?.id === userId && state.videoReviewActiveRequestId === requestId
-        && window.matchMedia("(max-width: 780px)").matches) {
-      document.querySelector(".coach-review-active")?.scrollIntoView({ block: "start" });
-    }
   }));
   document.querySelectorAll("[data-open-student]").forEach((button) => button.addEventListener("click", () => {
     state.selectedAthleteId = button.dataset.openStudent;
@@ -20728,7 +21387,68 @@ async function renderVideoReviews() {
   document.querySelectorAll("[data-load-help-video]").forEach((button) => button.addEventListener("click", loadHelpVideo));
   document.querySelectorAll("[data-save-help-video]").forEach((button) => button.addEventListener("click", saveHelpVideo));
   document.querySelectorAll("[data-mark-help-reviewed]").forEach((button) => button.addEventListener("click", markHelpReviewed));
-  if (activeRequest) bindCoachVideoReviewEditor();
+  if (activeRequest) {
+    bindCoachVideoReviewEditor();
+    openCoachReviewStudio(activeRequest.id);
+  }
+}
+
+// Full-screen review studio: the clip fills the screen, and the reply form slides up as a sheet.
+function openCoachReviewStudio(requestId) {
+  const workspace = document.querySelector(".coach-review-workspace");
+  if (!workspace) return;
+  document.querySelectorAll("[data-review-studio-close]").forEach((button) => button.addEventListener("click", closeCoachReviewStudio));
+  const player = document.querySelector("#coach-review-player");
+  if (!player) {
+    const load = document.querySelector(".coach-review-load-stage [data-load-help-video]");
+    if (load && state.videoReviewAutoLoadId !== requestId) { state.videoReviewAutoLoadId = requestId; load.click(); }
+    return;
+  }
+  player.dataset.studio = "1";
+  player.classList.add("is-expanded");
+  state.videoReviewFullscreenHandler?.();
+  const busy = () => Boolean(state.videoReviewRecording || state.videoReviewRecordingStarting);
+  const setSheet = (open) => { if (open) pauseCoachReviewVideos(); workspace.classList.toggle("sheet-open", open); };
+  const opener = document.querySelector("[data-review-open-sheet]");
+  if (opener) { opener.hidden = false; opener.addEventListener("click", () => { if (!busy()) setSheet(true); }); }
+  document.querySelectorAll("[data-review-close-sheet]").forEach((button) => button.addEventListener("click", () => setSheet(false)));
+  document.querySelector("[data-review-sheet-rerecord]")?.addEventListener("click", () => {
+    setSheet(false);
+    document.querySelector("[data-review-record-toggle]")?.click();
+  });
+  document.querySelector("[data-review-sheet-save]")?.addEventListener("click", async (event) => {
+    const reply = state.videoReviewRecordedReplies.get(event.currentTarget.dataset.reviewSheetSave);
+    if (!reply?.file) return notify("There is no recording to save yet.", "error");
+    const extension = /mp4/.test(reply.file.type) ? "mp4" : /quicktime/.test(reply.file.type) ? "mov" : "webm";
+    const rider = (document.querySelector(".coach-review-studio-caption strong")?.textContent || "rider").trim().replace(/[^\w-]+/g, "-");
+    const file = new File([reply.file], `${rider}-coaching-review.${extension}`, { type: reply.file.type });
+    try {
+      // Phones: the share sheet lets the coach save to Photos or Files.
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: "Coaching review" }); return; }
+    } catch (error) { if (error?.name === "AbortError") return; }
+    const link = document.createElement("a");
+    link.href = reply.url; link.download = file.name;
+    document.body.append(link); link.click(); link.remove();
+    notify("Coaching video saved.");
+  });
+  document.querySelector("[data-review-sheet-remove]")?.addEventListener("click", async (event) => {
+    clearCoachRecordedReply(event.currentTarget.dataset.reviewSheetRemove);
+    notify("Recorded review removed.");
+    await renderVideoReviews();
+  });
+  // A finished recording goes straight to the send sheet.
+  if (state.videoReviewRecordedReplies.has(requestId)) setSheet(true);
+}
+
+async function closeCoachReviewStudio() {
+  if (state.videoReviewRecording || state.videoReviewRecordingStarting) return notify("Stop the recording first.", "error");
+  const requestId = state.videoReviewActiveRequestId;
+  state.videoReviewActiveRequestId = "";
+  state.videoReviewAutoLoadId = "";
+  state.videoReviewDrawEnabled = false;
+  state.videoReviewDraftDrawing = null;
+  if (requestId && !state.videoReviewRecordedReplies.has(requestId)) releaseVideoReviewMedia(requestId);
+  await renderVideoReviews();
 }
 
 async function fetchHelpVideoMedia(requestId) {
@@ -20850,6 +21570,7 @@ async function markHelpReviewed(event) {
   }
   invalidateHelpRequestData();
   notify("Video marked reviewed.");
+  if (state.videoReviewActiveRequestId === button.dataset.markHelpReviewed) state.videoReviewActiveRequestId = "";
   await renderVideoReviews();
 }
 

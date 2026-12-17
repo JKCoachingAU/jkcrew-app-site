@@ -71,13 +71,19 @@
             if (!result?.code) throw Error('The invite code could not be verified. Try again.');
             const expiry = new Date(result.expires_at);
             const expiryLabel = Number.isFinite(expiry.getTime()) ? expiry.toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : '';
-            element.querySelector('[data-team-invite-result]').innerHTML = `<div class="team-invite-code"><label for="team-created-code">Share this code with your ${esc(roles[result.role] || 'coach').toLowerCase()}</label><div><input id="team-created-code" readonly value="${esc(result.code)}" aria-label="Team invite code"><button class="secondary-btn" type="button" data-copy-team-code>Copy code</button></div>${expiryLabel ? `<small>Expires ${esc(expiryLabel)} · your device’s local time</small>` : ''}<small>${registration ? 'Use this code at signup or under Profile. Parent-to-child links are managed separately by the coach.' : 'Every coach still needs platform-owner approval.'}</small></div>`;
+            element.querySelector('[data-team-invite-result]').innerHTML = `<div class="team-invite-code"><label for="team-created-code">Share this code with your ${esc(roles[result.role] || 'coach').toLowerCase()}</label><div><input id="team-created-code" readonly value="${esc(result.code)}" aria-label="Team invite code"><button class="secondary-btn" type="button" data-copy-team-code>Copy code</button><button class="primary-btn" type="button" data-copy-team-link>Copy invite link</button></div>${expiryLabel ? `<small>Expires ${esc(expiryLabel)} · your device’s local time</small>` : ''}<small>${registration ? 'Use this code at signup or under Profile. Parent-to-child links are managed separately by the coach.' : 'Every coach still needs platform-owner approval.'}</small></div>`;
+            const inviteLink = (() => { const url = new URL(global.location.href); url.search = ''; url.hash = ''; url.searchParams.set('invite', String(result.code)); url.searchParams.set('as', String(result.role)); return url.href; })();
+            element.querySelector('[data-copy-team-link]').onclick = async () => {
+              if (!active()) return;
+              try { await navigator.clipboard.writeText(inviteLink); if (active()) feedback.textContent = 'Invite link copied. Send it to one person: it works once and opens sign-up with the code filled in.'; }
+              catch (_) { if (active()) feedback.textContent = 'Copy this link: ' + inviteLink; }
+            };
             element.querySelector('[data-copy-team-code]').onclick = async () => {
               if (!active()) return;
               try { await navigator.clipboard.writeText(String(result.code)); if (active()) feedback.textContent = 'Invite code copied.'; }
               catch (_) { if (active()) feedback.textContent = 'Select the invite code above to copy it.'; }
             };
-            feedback.textContent = 'Invite created. Use Copy code to send the full code to the person signing up.';
+            feedback.textContent = 'Invite created. Copy the invite link and send it to the person signing up. Each link works once.';
           } catch (error) { if (active() && version === generation) feedback.textContent = error.message || 'Could not create the invite. Try again.'; }
           finally { if (active() && version === generation) button.disabled = false; }
         }));

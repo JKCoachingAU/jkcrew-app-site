@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.230";
+const RELEASE_VERSION = "2.14.231";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -8775,7 +8775,8 @@ async function renderAthleteHome() {
     state.trickStartedAt = activeSession ? new Date(activeSession.started_at).getTime() : null;
     const sessionCard = view.querySelector("#athlete-home-active-session");
     const timerRunning = activeSession && activeSession.daily_completed_seconds == null;
-    yearGoalsMount?.sessionKnown(Boolean(timerRunning));
+    // Only a Daily timer started in the last two hours counts as "mid-session" for the goals pop-up.
+    yearGoalsMount?.sessionKnown(Boolean(timerRunning) && Date.now() - new Date(activeSession.started_at).getTime() < 2 * 60 * 60 * 1000);
     const timerShortcut = timerRunning
       ? '<button class="secondary-btn compact-btn" type="button" data-open-home-daily-timer>Open Daily timer</button>'
       : "";
