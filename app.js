@@ -18035,23 +18035,35 @@ async function renderStudentProfile() {
   view.innerHTML = `
     ${riderProfileSelectorHtml(roster, athlete.id)}
     <div class="page-head student-profile-head"><div><div class="eyebrow">Rider overview</div><h1>${escapeHtml(athlete.display_name)}</h1><p>The important progress first. Open a section below only when you need to manage it.</p></div><div class="actions"><button class="secondary-btn" data-preview-view="studentPreview" type="button">Student View</button><button class="secondary-btn" data-preview-view="parentPreview" type="button">Parent View</button><button class="secondary-btn" type="button" id="back-to-students">All students</button></div></div>
-    <section class="panel athlete-profile-hero">
-      ${avatarHtml(athlete, "profile-avatar-large")}
-      <div><div class="panel-title">${escapeHtml(athlete.display_name)}</div><div class="panel-meta">${escapeHtml(groupLabelList(athleteGroups))} · Daily Tricks completed this week: ${dailyDone}/7 · ${escapeHtml(spinDirectionLabels[athlete.spin_direction] || "Spin not set")}${athlete.favourite_trick ? ` · Favourite: ${escapeHtml(athlete.favourite_trick)}` : ""}</div></div>
-      <form id="avatar-form" class="avatar-form"><input id="avatar-file" name="avatar" type="file" accept="image/*" hidden><button class="secondary-btn" type="button" id="choose-avatar">Upload / change picture</button><button class="danger-btn" type="button" id="remove-avatar">Remove picture</button></form>
+    <section class="panel athlete-profile-hero rider-hero">
+      <div class="rider-hero-photo">
+        ${avatarHtml(athlete, "profile-avatar-large")}
+        <details class="rider-photo-menu"><summary aria-label="Change rider picture" title="Change picture">✎</summary>
+          <form id="avatar-form" class="avatar-form"><input id="avatar-file" name="avatar" type="file" accept="image/*" hidden><button class="secondary-btn compact-btn" type="button" id="choose-avatar">Upload / change picture</button><button class="danger-btn compact-btn" type="button" id="remove-avatar">Remove picture</button></form>
+        </details>
+      </div>
+      <div class="rider-hero-main">
+        <div class="panel-title">${escapeHtml(athlete.display_name)}</div>
+        <div class="rider-hero-tags">
+          ${athlete.riderLevel ? `<span class="rider-tag rider-tag-level">${escapeHtml(athlete.riderLevel)}</span>` : ""}
+          ${athleteGroups.map((groupId) => `<span class="rider-tag">${escapeHtml(coachGroupLabel(groupId))}</span>`).join("")}
+          ${athlete.spin_direction ? `<span class="rider-tag">${escapeHtml(spinDirectionLabels[athlete.spin_direction] || "")}</span>` : ""}
+          ${athlete.favourite_trick ? `<span class="rider-tag">Fav: ${escapeHtml(athlete.favourite_trick)}</span>` : ""}
+        </div>
+      </div>
     </section>
-    <section class="student-profile-primary-actions" aria-label="Training list actions">
-      <button class="secondary-btn recovery-access-toggle" type="button" id="manage-rider-recovery">Recovery & check-ins</button>
-      <button class="primary-btn" type="button" id="edit-current-list">Edit current list</button>
-      <button class="secondary-btn next-week-list-btn" type="button" id="schedule-next-week-list">Schedule next week's list</button>
-      ${template ? `<button class="secondary-btn" type="button" id="import-monday-plan">Load Monday plan</button>` : ""}
-    </section>
-    ${dailyFeatureHosts(athlete.id)}
     <section class="student-profile-summary" aria-label="Rider progress summary">
       <article><span>Weekly points</span><strong ${pointsReceiptAttributes(athlete.id)}>${Number(weeklyRow?.weekly_points || 0)}</strong></article>
       <article><span>Daily days</span><strong>${dailyDone}/7</strong></article>
       <article><span>Weekly sheet</span><strong>${completedWeekly}/${assignedWeekly}</strong></article>
     </section>
+    <section class="student-profile-primary-actions rider-actions" aria-label="Training list actions">
+      <button class="primary-btn" type="button" id="edit-current-list">Edit current list</button>
+      <button class="secondary-btn next-week-list-btn" type="button" id="schedule-next-week-list">Schedule next week</button>
+      <button class="secondary-btn recovery-access-toggle" type="button" id="manage-rider-recovery">Recovery & check-ins</button>
+      ${template ? `<button class="secondary-btn" type="button" id="import-monday-plan">Load Monday plan</button>` : ""}
+    </section>
+    ${dailyFeatureHosts(athlete.id)}
     <section class="panel"><div class="panel-head"><div><div class="panel-title">Rider profile details</div><div class="panel-meta">Visible on their public rider profile</div></div></div>
       <form id="coach-athlete-profile-form" class="two-col-form">
         <div class="field"><label for="coach-athlete-spin">Spin Direction</label><select id="coach-athlete-spin" name="spinDirection"><option value="" ${!athlete.spin_direction ? "selected" : ""}>Not set</option><option value="left" ${athlete.spin_direction === "left" ? "selected" : ""}>Left spin</option><option value="right" ${athlete.spin_direction === "right" ? "selected" : ""}>Right spin</option><option value="both" ${athlete.spin_direction === "both" ? "selected" : ""}>Both ways</option><option value="not_sure" ${athlete.spin_direction === "not_sure" ? "selected" : ""}>Not sure yet</option></select></div>

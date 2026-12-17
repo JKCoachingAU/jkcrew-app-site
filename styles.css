@@ -13368,3 +13368,24 @@ html[data-theme="light"] .auth-feature-la28 p { color: #3d4642; }
 .group-add-tile span { font-size: 1.8rem; line-height: 1; font-weight: 400; }
 .group-add-tile:hover { color: var(--text); border-color: var(--aqua); }
 .group-add-tile:focus-visible { outline: 2px solid var(--aqua); outline-offset: 3px; }
+
+/* Coach rider page: compact header, stats first, one main action */
+.rider-hero { grid-template-columns: auto minmax(0, 1fr); gap: 16px; padding: 16px 18px; }
+.rider-hero-photo { position: relative; }
+.rider-hero .profile-avatar-large { width: 76px; height: 76px; font-size: 2.1rem; }
+.rider-photo-menu { position: absolute; right: -6px; bottom: -6px; }
+.rider-photo-menu summary { list-style: none; width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface-2); color: var(--text); font-size: 0.8rem; cursor: pointer; }
+.rider-photo-menu summary::-webkit-details-marker { display: none; }
+.rider-photo-menu summary:focus-visible { outline: 2px solid var(--aqua); outline-offset: 2px; }
+.rider-photo-menu[open] .avatar-form { position: absolute; left: 0; top: 36px; z-index: 5; display: grid; gap: 8px; width: max-content; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); box-shadow: 0 12px 30px rgba(0,0,0,0.45); justify-content: stretch; }
+.rider-hero-main { min-width: 0; }
+.rider-hero-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.rider-tag { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 0.74rem; font-weight: 700; }
+.rider-tag-level { color: var(--aqua); border-color: rgba(32,227,195,0.45); background: var(--aqua-soft); }
+.rider-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rider-actions .primary-btn { grid-column: 1 / -1; }
+.rider-actions .secondary-btn { min-height: 44px; font-size: 0.8rem; }
+@media (max-width: 480px) {
+  .student-profile-summary article { padding: 11px; }
+  .student-profile-summary span { font-size: 0.58rem; letter-spacing: 0.04em; }
+}
