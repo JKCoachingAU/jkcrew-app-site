@@ -19919,7 +19919,7 @@ function coachReviewWorkspaceHtml(request) {
     </div>
     <div class="coach-review-playback" aria-label="Video playback controls">
       <div class="coach-review-timeline">
-        <input id="coach-review-scrubber" type="range" min="0" max="1000" value="0" aria-label="Video timeline">
+        <div class="coach-review-scrub-wrap"><output id="coach-review-bubble" class="coach-review-bubble" for="coach-review-scrubber" aria-hidden="true">0:00.00</output><input id="coach-review-scrubber" type="range" min="0" max="1000" value="0" aria-label="Video timeline"></div>
         <time id="coach-review-time">0:00.00 / 0:00</time>
       </div>
       <div class="coach-review-transport">
@@ -19928,12 +19928,14 @@ function coachReviewWorkspaceHtml(request) {
           <button class="coach-review-play" type="button" data-review-play>Play</button>
           <button type="button" data-review-step="1" aria-label="Next frame">Frame ›</button>
         </div>
-        <div class="coach-review-speed-row" role="group" aria-label="Playback speed">${[1, 0.5, 0.25, 0.125].map((speed) => `<button class="${speed === 1 ? "active" : ""}" type="button" data-review-speed="${speed}" aria-pressed="${speed === 1}" aria-label="${speed} times speed">${speed === 1 ? "1×" : speed === 0.5 ? "½×" : speed === 0.25 ? "¼×" : "⅛×"}</button>`).join("")}</div>
+        <div class="coach-review-speed-row" role="group" aria-label="Playback speed"><button type="button" class="coach-review-loop" data-review-loop aria-pressed="false" aria-label="Loop clip" title="Loop">↻</button>${[2, 1.5, 1.25, 1, 0.5, 0.25, 0.125].map((speed) => `<button class="${speed === 1 ? "active" : ""}" type="button" data-review-speed="${speed}" aria-pressed="${speed === 1}" aria-label="${speed} times speed">${({ 0.5: "½×", 0.25: "¼×", 0.125: "⅛×" })[speed] || `${speed}×`}</button>`).join("")}</div>
         <label class="coach-review-frame-rate">Frame rate<select id="coach-review-frame-rate" aria-label="Frame step rate">${[24, 25, 30, 50, 60, 120].map(fps => `<option value="${fps}" ${fps === (comparison?.frameRate || 30) ? "selected" : ""}>${fps} fps</option>`).join("")}</select></label>
       </div>
       <div class="coach-review-link-row" ${comparison ? "" : "hidden"}>
         <button type="button" class="secondary-btn compact-btn" data-review-link aria-pressed="${Boolean(comparison?.linked)}">${comparison?.linked ? "Unlink clips" : "Link frames"}</button>
         <span data-review-link-status role="status">${comparison?.linked ? "Linked playback" : "Pause both clips on the same moment."}</span>
+        <button type="button" class="secondary-btn compact-btn" data-review-overlay aria-pressed="${Boolean(state.videoReviewOverlay)}">${state.videoReviewOverlay ? "Side by side" : "Overlay clips"}</button>
+        <label class="coach-review-overlay-fade" ${state.videoReviewOverlay ? "" : "hidden"}>Fade<input type="range" min="10" max="90" value="${Math.round((state.videoReviewOverlayOpacity || 0.5) * 100)}" data-review-overlay-opacity aria-label="Second clip fade"></label>
       </div>
     </div>
     <details class="coach-review-reference-controls" ${comparison ? (comparison.linked ? "" : "open") : "hidden"}>
@@ -19948,10 +19950,12 @@ function coachReviewWorkspaceHtml(request) {
     </details>
     <div class="coach-review-tool-deck">
       <div class="coach-review-analysis-tools" role="group" aria-label="On-screen drawing tools">
-        <button class="coach-review-draw-toggle ${state.videoReviewDrawEnabled ? "active" : ""}" type="button" data-review-draw-toggle aria-pressed="${state.videoReviewDrawEnabled}">${state.videoReviewDrawEnabled ? "Drawing on" : "Draw"}</button>
+        <button class="coach-review-draw-toggle ${state.videoReviewDrawEnabled ? "active" : ""}" type="button" data-review-draw-toggle aria-pressed="${state.videoReviewDrawEnabled}">${state.videoReviewDrawEnabled ? "Draw on" : "Draw"}</button>
         <button class="${state.videoReviewDrawTool === "pen" ? "active" : ""}" type="button" data-review-draw-tool="pen" aria-pressed="${state.videoReviewDrawTool === "pen"}">Pen</button>
         <button class="${state.videoReviewDrawTool === "line" ? "active" : ""}" type="button" data-review-draw-tool="line" aria-pressed="${state.videoReviewDrawTool === "line"}">Line</button>
         <button class="${state.videoReviewDrawTool === "arrow" ? "active" : ""}" type="button" data-review-draw-tool="arrow" aria-pressed="${state.videoReviewDrawTool === "arrow"}">Arrow</button>
+        ${[["circle", "Circle", "◯"], ["box", "Box", "▢"], ["text", "Text", "Aa"], ["timer", "Stopwatch", "⏱"]].map(([tool, label, icon]) => `<button class="${state.videoReviewDrawTool === tool ? "active" : ""}" type="button" data-review-draw-tool="${tool}" aria-pressed="${state.videoReviewDrawTool === tool}" aria-label="${label}" title="${label}">${icon}</button>`).join("")}
+        <span class="coach-review-colour-dots" role="group" aria-label="Drawing colours">${["#ff3b30", "#ffd60a", "#30d158", "#20e3c3", "#0a84ff", "#ffffff"].map((colour) => `<button type="button" class="coach-review-colour-dot" data-review-colour-dot="${colour}" style="--dot:${colour}" aria-label="Colour ${colour}" aria-pressed="${String(state.videoReviewDrawColor).toLowerCase() === colour}"></button>`).join("")}</span>
         <label class="coach-review-colour"><input type="color" value="${escapeHtml(state.videoReviewDrawColor)}" aria-label="Drawing colour" data-review-draw-colour></label>
         <button type="button" data-review-draw-undo>Undo</button>
         <button type="button" data-review-draw-clear>Clear</button>
@@ -20346,6 +20350,36 @@ function drawCoachReviewShape(context, drawing, width, height) {
   }
   const start = point(points[0]);
   const end = point(points[points.length - 1]);
+  if (drawing.tool === "text" || drawing.tool === "timer") {
+    let label = String(drawing.text || "");
+    if (drawing.tool === "timer") {
+      const now = Number(document.querySelector("#coach-review-video")?.currentTime || 0);
+      const elapsed = Math.max(0, now - Number(drawing.start || 0));
+      label = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${(elapsed % 60).toFixed(3).padStart(6, "0")}`;
+    }
+    if (!label) return;
+    const size = Math.max(14, Math.round(width * 0.045));
+    context.font = `${drawing.tool === "timer" ? "700" : "800"} ${size}px ${drawing.tool === "timer" ? "ui-monospace, Menlo, monospace" : "sans-serif"}`;
+    context.textBaseline = "middle";
+    const textWidth = context.measureText(label).width;
+    const padX = size * 0.4, boxHeight = size * 1.5;
+    const x = Math.min(Math.max(0, start.x), Math.max(0, width - textWidth - padX * 2));
+    const y = Math.min(Math.max(boxHeight / 2, start.y), height - boxHeight / 2);
+    context.fillStyle = "rgba(0, 0, 0, 0.62)";
+    context.fillRect(x, y - boxHeight / 2, textWidth + padX * 2, boxHeight);
+    context.fillStyle = drawing.tool === "timer" ? "#ffffff" : (drawing.color || "#20e3c3");
+    context.fillText(label, x + padX, y);
+    return;
+  }
+  if (drawing.tool === "circle" || drawing.tool === "box") {
+    const left = Math.min(start.x, end.x), top = Math.min(start.y, end.y);
+    const boxWidth = Math.abs(end.x - start.x), boxHeight = Math.abs(end.y - start.y);
+    context.beginPath();
+    if (drawing.tool === "box") context.rect(left, top, boxWidth, boxHeight);
+    else context.ellipse(left + boxWidth / 2, top + boxHeight / 2, Math.max(1, boxWidth / 2), Math.max(1, boxHeight / 2), 0, 0, Math.PI * 2);
+    context.stroke();
+    return;
+  }
   context.beginPath();
   context.moveTo(start.x, start.y);
   context.lineTo(end.x, end.y);
@@ -20408,7 +20442,20 @@ function paintCoachReviewRecordingFrame(session) {
   context.fillStyle = "#000";
   context.fillRect(0, 0, outputCanvas.width, outputCanvas.height);
   const clipRects = { rider: { x: 0, y: 0, width: outputCanvas.width, height: outputCanvas.height } };
-  if (referenceVideo) {
+  if (referenceVideo && state.videoReviewOverlay) {
+    const fit = (video) => {
+      const scale = Math.min(outputCanvas.width / video.videoWidth, outputCanvas.height / video.videoHeight);
+      const width = video.videoWidth * scale, height = video.videoHeight * scale;
+      const rect = { x: (outputCanvas.width - width) / 2, y: (outputCanvas.height - height) / 2, width, height };
+      context.drawImage(video, rect.x, rect.y, width, height);
+      return rect;
+    };
+    clipRects.rider = fit(sourceVideo);
+    context.save();
+    context.globalAlpha = Math.min(0.9, Math.max(0.1, Number(state.videoReviewOverlayOpacity || 0.5)));
+    fit(referenceVideo);
+    context.restore();
+  } else if (referenceVideo) {
     const gap = 12, half = (outputCanvas.width - gap * 3) / 2;
     const contain = (video, left) => {
       const scale = Math.min(half / video.videoWidth, (outputCanvas.height - 64) / video.videoHeight);
@@ -20750,6 +20797,12 @@ function updateCoachReviewPlayerUi() {
   if (scrubber) scrubber.value = String(video.duration ? Math.round((video.currentTime / video.duration) * 1000) : 0);
   if (time) time.textContent = `${coachReviewFrameTime(video.currentTime)} / ${videoReviewTimeLabel(video.duration)}`;
   if (play) play.textContent = video.paused ? "Play" : "Pause";
+  const bubble = document.querySelector("#coach-review-bubble");
+  if (bubble) {
+    bubble.textContent = coachReviewFrameTime(video.currentTime);
+    bubble.style.setProperty("--pos", String(video.duration ? Math.min(1, Math.max(0, video.currentTime / video.duration)) : 0));
+  }
+  if (activeCoachReviewDrawings().some((drawing) => drawing?.tool === "timer")) redrawCoachReviewCanvas();
 }
 
 function bindCoachVideoReviewEditor() {
@@ -20901,7 +20954,7 @@ function bindCoachVideoReviewEditor() {
     for (const pane of panes) pane.canvas.classList.toggle("drawing", state.videoReviewDrawEnabled);
     event.currentTarget.classList.toggle("active", state.videoReviewDrawEnabled);
     event.currentTarget.setAttribute("aria-pressed", String(state.videoReviewDrawEnabled));
-    event.currentTarget.textContent = state.videoReviewDrawEnabled ? "Drawing on" : "Draw";
+    event.currentTarget.textContent = state.videoReviewDrawEnabled ? "Draw on" : "Draw";
     if (state.videoReviewDrawEnabled) pauseCoachReviewVideos();
   });
   document.querySelectorAll("[data-review-draw-tool]").forEach((button) => button.addEventListener("click", () => {
@@ -20911,7 +20964,35 @@ function bindCoachVideoReviewEditor() {
       entry.setAttribute("aria-pressed", String(entry === button));
     });
   }));
-  document.querySelector("[data-review-draw-colour]")?.addEventListener("input", (event) => { state.videoReviewDrawColor = event.target.value; });
+  const markColourDots = () => document.querySelectorAll("[data-review-colour-dot]").forEach((dot) => dot.setAttribute("aria-pressed", String(dot.dataset.reviewColourDot === String(state.videoReviewDrawColor).toLowerCase())));
+  document.querySelector("[data-review-draw-colour]")?.addEventListener("input", (event) => { state.videoReviewDrawColor = event.target.value; markColourDots(); });
+  document.querySelectorAll("[data-review-colour-dot]").forEach((dot) => dot.addEventListener("click", () => {
+    state.videoReviewDrawColor = dot.dataset.reviewColourDot;
+    const picker = document.querySelector("[data-review-draw-colour]");
+    if (picker) picker.value = state.videoReviewDrawColor;
+    markColourDots();
+  }));
+  document.querySelector("[data-review-loop]")?.addEventListener("click", (event) => {
+    video.loop = !video.loop;
+    const reference = document.querySelector("#coach-review-reference-video");
+    if (reference) reference.loop = video.loop;
+    event.currentTarget.classList.toggle("active", video.loop);
+    event.currentTarget.setAttribute("aria-pressed", String(video.loop));
+  });
+  const applyOverlay = () => {
+    const views = document.querySelector("#coach-review-views");
+    const on = Boolean(state.videoReviewOverlay && activeCoachReviewComparison());
+    views?.classList.toggle("overlay-mode", on);
+    views?.style.setProperty("--overlay-opacity", String(state.videoReviewOverlayOpacity || 0.5));
+    const toggle = document.querySelector("[data-review-overlay]");
+    if (toggle) { toggle.textContent = state.videoReviewOverlay ? "Side by side" : "Overlay clips"; toggle.setAttribute("aria-pressed", String(Boolean(state.videoReviewOverlay))); }
+    const fade = document.querySelector(".coach-review-overlay-fade");
+    if (fade) fade.hidden = !state.videoReviewOverlay;
+    refreshCanvas();
+  };
+  document.querySelector("[data-review-overlay]")?.addEventListener("click", () => { state.videoReviewOverlay = !state.videoReviewOverlay; applyOverlay(); });
+  document.querySelector("[data-review-overlay-opacity]")?.addEventListener("input", (event) => { state.videoReviewOverlayOpacity = Number(event.target.value) / 100; applyOverlay(); });
+  applyOverlay();
   document.querySelector("[data-review-draw-undo]")?.addEventListener("click", () => { activeCoachReviewDrawings().pop(); redrawCoachReviewCanvas(); });
   document.querySelector("[data-review-draw-clear]")?.addEventListener("click", () => { state.videoReviewDrawings.set(state.videoReviewActiveRequestId, []); redrawCoachReviewCanvas(); });
   let activePointerId = null;
@@ -20921,6 +21002,16 @@ function bindCoachVideoReviewEditor() {
       if (!state.videoReviewDrawEnabled || event.isPrimary === false || activePointerId !== null) return;
       event.preventDefault();
       pauseCoachReviewVideos();
+      if (state.videoReviewDrawTool === "text" || state.videoReviewDrawTool === "timer") {
+        const at = coachReviewCanvasPoint(canvas, event);
+        if (state.videoReviewDrawTool === "timer") activeCoachReviewDrawings().push({ view, tool: "timer", points: [at], start: Number(video.currentTime || 0) });
+        else {
+          const text = (window.prompt("Text to show on the video", "") || "").trim().slice(0, 60);
+          if (text) activeCoachReviewDrawings().push({ view, tool: "text", color: state.videoReviewDrawColor, points: [at], text });
+        }
+        redrawCoachReviewCanvas();
+        return;
+      }
       activePointerId = event.pointerId;
       canvas.setPointerCapture?.(event.pointerId);
       state.videoReviewDraftDrawing = { view, tool: state.videoReviewDrawTool, color: state.videoReviewDrawColor, points: [coachReviewCanvasPoint(canvas, event)] };

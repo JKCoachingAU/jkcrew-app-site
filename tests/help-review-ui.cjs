@@ -18,6 +18,7 @@ const code = ['helpRequestsHtml', 'bindHelpRequestMedia', 'athleteHelpHasReply',
       await page.addStyleTag({ content: css });
       await page.evaluate(({ code, role }) => {
         window.state = { user: { id: role }, profile: { role } };
+        window.coachName = () => 'Coach JK';
         window.escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
         window.safeFileName = value => value; window.dateLabel = () => '21 Sept'; window.messageFrom = error => error.message;
         window.fetchCount = 0; window.released = []; window.failMedia = false; window.holdMedia = false; window.pendingMedia = null;
