@@ -13614,3 +13614,12 @@ html[data-theme="light"] .coach-review-console.has-active .coach-review-feedback
 .coach-review-player:is(:fullscreen, .is-expanded) .coach-review-views:not(.has-reference) .coach-review-zoom-reset { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 120px); }
 .coach-review-player:is(:fullscreen, .is-expanded) .coach-review-views.has-reference .coach-review-reference-stage .coach-review-zoom-reset { bottom: auto; top: 10px; }
 .coach-review-views.overlay-mode .coach-review-reference-stage .coach-review-zoom-reset { display: none; }
+
+/* First sign-in welcome banner (GB Squad copy) */
+.squad-welcome { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 20px; margin: 0 0 16px; padding: 18px 20px; border: 1px solid rgba(32,227,195,0.38); border-radius: 18px; background: linear-gradient(135deg, rgba(32,227,195,0.14), rgba(58,156,255,0.08)), var(--surface, #0b1114); }
+.squad-welcome > div { flex: 1 1 260px; min-width: 0; }
+.squad-welcome h2 { margin: 4px 0 6px; font: 900 clamp(1.3rem, 4.5vw, 1.9rem)/1.1 var(--display); text-transform: uppercase; }
+.squad-welcome h2 span { color: var(--aqua); }
+.squad-welcome p { margin: 0; color: var(--muted); line-height: 1.4; }
+.squad-welcome .primary-btn { flex: 0 0 auto; }
+@media (max-width: 520px) { .squad-welcome .primary-btn { width: 100%; } }

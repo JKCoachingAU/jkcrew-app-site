@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.221";
+const RELEASE_VERSION = "2.14.228";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -133,7 +133,7 @@ const state = {
   boardUciSearch: "",
   boardUciLimit: 50,
   leaderboardFallbackNotified: false,
-  videoReviewStatus: "all",
+  videoReviewStatus: "new",
   videoReviewRider: "all",
   videoReviewSearch: "",
   videoReviewSearchTimer: null,
@@ -3210,6 +3210,30 @@ function resetPageExpansions({ expandedNavGroup = "" } = {}) {
   });
 }
 
+const GB_SQUAD_COPY = true; // tools/build-gb-copy.mjs switches this on for the GB Squad copy only.
+// First sign-in welcome (GB Squad copy): a banner on the first screen, shown until the person taps it away.
+window.showSquadWelcome = !GB_SQUAD_COPY ? null : () => {
+  const userId = state.user?.id;
+  const view = document.querySelector("#view");
+  if (!userId || !view || view.querySelector(".squad-welcome")) return;
+  const key = `jkc-welcome-seen-${userId}`;
+  try { if (localStorage.getItem(key)) return; } catch (_) { return; }
+  const name = String(state.profile?.display_name || "").trim().split(/\s+/)[0] || "";
+  const role = state.profile?.role;
+  const line = isCoachRole(role) ? "Your riders, sessions, trick lists and video reviews all live here."
+    : role === "parent" ? "Your rider's week, progress and events all live here."
+    : "Your trick list, progress and coach feedback all live here.";
+  const banner = document.createElement("section");
+  banner.className = "squad-welcome";
+  banner.setAttribute("role", "status");
+  banner.innerHTML = `<div><div class="eyebrow">Welcome</div><h2>Welcome to the <span>JK Coaching</span> app${name ? `, ${escapeHtml(name)}` : ""}</h2><p>${line}</p></div><button class="primary-btn" type="button">Let’s go</button>`;
+  banner.querySelector("button").addEventListener("click", () => {
+    try { localStorage.setItem(key, new Date().toISOString()); } catch (_) {}
+    banner.remove();
+  });
+  view.prepend(banner);
+};
+
 async function navigate(view, options = {}) {
   const viewerId = state.user?.id;
   const setupVersion = state.sessionSetupVersion;
@@ -3410,6 +3434,7 @@ async function navigate(view, options = {}) {
     state.startupPromptsPending = false;
     mountStartupPrompts();
   }
+  if (navigationCompleted && state.view === view) window.showSquadWelcome?.();
 }
 
 function teardownRealtimeSync() {
@@ -17173,11 +17198,18 @@ async function renderCrew() {
   const teamLevels = new Map((teamsResult.data || []).map((team) => [team.id, team.rider_levels]));
   if (accessResult.error) throw accessResult.error;
   const accessById = new Map((accessResult.data || []).map(row => [row.athlete_id, row]));
-  const [commandData, liveActivity] = roster.length ? await Promise.all([
-    getCoachCommandData(roster),
+  // The Riders tab only needs each rider's coach status. Loading the whole Coach HQ
+  // data set here (weekly lists, runs, battles…) made this tab wait several seconds.
+  const [statusRows, liveActivity] = roster.length ? await Promise.all([
+    (async () => {
+      const coachIds = await getCoachTeamScopeIds();
+      const { data, error: statusError } = await client.from("athlete_coach_status").select("*").in("coach_id", coachIds).in("athlete_id", roster.map((athlete) => athlete.id)).order("updated_at", { ascending: false }).order("coach_id");
+      if (statusError) console.warn("Rider statuses unavailable", statusError);
+      return (data || []).filter((row, index, rows) => rows.findIndex((other) => other.athlete_id === row.athlete_id) === index);
+    })(),
     getCoachLiveActivity(roster),
-  ]) : [{ statuses: [] }, []];
-  const statuses = statusByAthlete(commandData.statuses);
+  ]) : [[], []];
+  const statuses = statusByAthlete(statusRows);
   const linkedIds = new Set(roster.map((athlete) => athlete.id));
   const available = (allAthletes || []).filter((athlete) => !linkedIds.has(athlete.id));
   const groupsHtml = coachGroups.map(([groupId, label]) => {
@@ -18028,23 +18060,35 @@ async function renderStudentProfile() {
   view.innerHTML = `
     ${riderProfileSelectorHtml(roster, athlete.id)}
     <div class="page-head student-profile-head"><div><div class="eyebrow">Rider overview</div><h1>${escapeHtml(athlete.display_name)}</h1><p>The important progress first. Open a section below only when you need to manage it.</p></div><div class="actions"><button class="secondary-btn" data-preview-view="studentPreview" type="button">Student View</button><button class="secondary-btn" data-preview-view="parentPreview" type="button">Parent View</button><button class="secondary-btn" type="button" id="back-to-students">All students</button></div></div>
-    <section class="panel athlete-profile-hero">
-      ${avatarHtml(athlete, "profile-avatar-large")}
-      <div><div class="panel-title">${escapeHtml(athlete.display_name)}</div><div class="panel-meta">${escapeHtml(groupLabelList(athleteGroups))} · Daily Tricks completed this week: ${dailyDone}/7 · ${escapeHtml(spinDirectionLabels[athlete.spin_direction] || "Spin not set")}${athlete.favourite_trick ? ` · Favourite: ${escapeHtml(athlete.favourite_trick)}` : ""}</div></div>
-      <form id="avatar-form" class="avatar-form"><input id="avatar-file" name="avatar" type="file" accept="image/*" hidden><button class="secondary-btn" type="button" id="choose-avatar">Upload / change picture</button><button class="danger-btn" type="button" id="remove-avatar">Remove picture</button></form>
+    <section class="panel athlete-profile-hero rider-hero">
+      <div class="rider-hero-photo">
+        ${avatarHtml(athlete, "profile-avatar-large")}
+        <details class="rider-photo-menu"><summary aria-label="Change rider picture" title="Change picture">✎</summary>
+          <form id="avatar-form" class="avatar-form"><input id="avatar-file" name="avatar" type="file" accept="image/*" hidden><button class="secondary-btn compact-btn" type="button" id="choose-avatar">Upload / change picture</button><button class="danger-btn compact-btn" type="button" id="remove-avatar">Remove picture</button></form>
+        </details>
+      </div>
+      <div class="rider-hero-main">
+        <div class="panel-title">${escapeHtml(athlete.display_name)}</div>
+        <div class="rider-hero-tags">
+          ${athlete.riderLevel ? `<span class="rider-tag rider-tag-level">${escapeHtml(athlete.riderLevel)}</span>` : ""}
+          ${athleteGroups.map((groupId) => `<span class="rider-tag">${escapeHtml(coachGroupLabel(groupId))}</span>`).join("")}
+          ${athlete.spin_direction ? `<span class="rider-tag">${escapeHtml(spinDirectionLabels[athlete.spin_direction] || "")}</span>` : ""}
+          ${athlete.favourite_trick ? `<span class="rider-tag">Fav: ${escapeHtml(athlete.favourite_trick)}</span>` : ""}
+        </div>
+      </div>
     </section>
-    <section class="student-profile-primary-actions" aria-label="Training list actions">
-      <button class="secondary-btn recovery-access-toggle" type="button" id="manage-rider-recovery">Recovery & check-ins</button>
-      <button class="primary-btn" type="button" id="edit-current-list">Edit current list</button>
-      <button class="secondary-btn next-week-list-btn" type="button" id="schedule-next-week-list">Schedule next week's list</button>
-      ${template ? `<button class="secondary-btn" type="button" id="import-monday-plan">Load Monday plan</button>` : ""}
-    </section>
-    ${dailyFeatureHosts(athlete.id)}
     <section class="student-profile-summary" aria-label="Rider progress summary">
       <article><span>Weekly points</span><strong ${pointsReceiptAttributes(athlete.id)}>${Number(weeklyRow?.weekly_points || 0)}</strong></article>
       <article><span>Daily days</span><strong>${dailyDone}/7</strong></article>
       <article><span>Weekly sheet</span><strong>${completedWeekly}/${assignedWeekly}</strong></article>
     </section>
+    <section class="student-profile-primary-actions rider-actions" aria-label="Training list actions">
+      <button class="primary-btn" type="button" id="edit-current-list">Edit current list</button>
+      <button class="secondary-btn next-week-list-btn" type="button" id="schedule-next-week-list">Schedule next week</button>
+      <button class="secondary-btn recovery-access-toggle" type="button" id="manage-rider-recovery">Recovery & check-ins</button>
+      ${template ? `<button class="secondary-btn" type="button" id="import-monday-plan">Load Monday plan</button>` : ""}
+    </section>
+    ${dailyFeatureHosts(athlete.id)}
     <section class="panel"><div class="panel-head"><div><div class="panel-title">Rider profile details</div><div class="panel-meta">Visible on their public rider profile</div></div></div>
       <form id="coach-athlete-profile-form" class="two-col-form">
         <div class="field"><label for="coach-athlete-spin">Spin Direction</label><select id="coach-athlete-spin" name="spinDirection"><option value="" ${!athlete.spin_direction ? "selected" : ""}>Not set</option><option value="left" ${athlete.spin_direction === "left" ? "selected" : ""}>Left spin</option><option value="right" ${athlete.spin_direction === "right" ? "selected" : ""}>Right spin</option><option value="both" ${athlete.spin_direction === "both" ? "selected" : ""}>Both ways</option><option value="not_sure" ${athlete.spin_direction === "not_sure" ? "selected" : ""}>Not sure yet</option></select></div>
@@ -19712,7 +19756,11 @@ async function replyToHelpRequest(event) {
   const selectedFile = form.get("video");
   const file = selectCoachReplyVideoFile(selectedFile, recordedReply);
   const usesRecordedReply = Boolean(recordedReply && file === recordedReply.file);
-  const comment = String(form.get("comment") || "").trim();
+  const noteFrom = (draft) => {
+    const subject = String(draft.get("subject") || "").trim(), note = String(draft.get("comment") || "").trim();
+    return subject && note ? `${subject} — ${note}` : subject || note;
+  };
+  const comment = noteFrom(form);
   if (!comment && !file?.size) return notify("Add a written reply, video reply, or both.", "error");
   if (file?.size && !supportedHelpVideoFile(file)) return notify("Choose an MP4, MOV, M4V, WebM or phone video file.", "error");
   if (file?.size > COACH_VIDEO_MAX_BYTES) return notify("Choose a video reply under 50MB.", "error");
@@ -19774,7 +19822,7 @@ async function replyToHelpRequest(event) {
     if (submission.upload?.path) releaseVideoReviewMedia(requestId);
     const currentDraft = new FormData(formElement);
     const currentFile = selectCoachReplyVideoFile(currentDraft.get("video"), state.videoReviewRecordedReplies.get(requestId));
-    keepNewDraft = submission.signature !== helpUploadDraftSignature(currentFile, String(currentDraft.get("comment") || "").trim());
+    keepNewDraft = submission.signature !== helpUploadDraftSignature(currentFile, noteFrom(currentDraft));
     if (keepNewDraft) {
       notify("Your previous feedback was sent. Your new edits are still here; send them when ready.");
       return;
@@ -19785,7 +19833,10 @@ async function replyToHelpRequest(event) {
       if (staleReplyError) console.warn("Could not remove the previous coach video reply.", staleReplyError);
     }
     notify(usesRecordedReply ? "Recorded review saved and sent to the rider." : "Coach feedback sent to the rider.");
-    if (state.view === originatingView && originatingView === "videoReviews") await renderVideoReviews();
+    if (state.view === originatingView && originatingView === "videoReviews") {
+      if (state.videoReviewActiveRequestId === requestId) state.videoReviewActiveRequestId = "";
+      await renderVideoReviews();
+    }
     else if (state.view === originatingView && originatingView === "student") await renderStudentProfile();
   } catch (error) {
     if (submission?.upload?.path && !committed && (!submission.writeAttempted || writeRejected)) {
@@ -19850,7 +19901,7 @@ function coachReviewQueueItemHtml(request) {
     <i class="coach-review-queue-rail" aria-hidden="true"></i>
     ${avatarHtml(athlete)}
     <span><strong>${escapeHtml(athlete.display_name)}</strong><small>${escapeHtml(request.question || "Video review")}</small><em>${dateLabel(request.created_at)} · ${videoSizeLabel(request.video_size_bytes)}</em></span>
-    <b class="coach-review-status status-${escapeHtml(status)}">${escapeHtml(status === "open" ? "New" : status)}</b>
+    <b class="coach-review-status status-${escapeHtml(status)}">${state.videoReviewRecordedReplies?.has(request.id) ? "Unsent recording" : escapeHtml(status === "open" ? "New" : status)}</b>
   </button>`;
 }
 
@@ -19884,23 +19935,27 @@ function coachReviewWorkspaceHtml(request) {
         <label class="secondary-btn compact-btn coach-review-reference-upload"><span data-review-reference-upload-label>${comparison ? "Replace clip" : "+ Add second clip"}</span><input id="coach-review-reference-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,video/*" aria-label="Choose second video clip"></label>
         <button class="secondary-btn compact-btn coach-review-reference-remove" type="button" data-review-reference-remove aria-label="Remove reference clip" ${comparison ? "" : "hidden"}>Remove</button>
         <button class="secondary-btn compact-btn" type="button" data-review-fullscreen aria-expanded="false" aria-controls="coach-review-player">Expand</button>
+        <button class="secondary-btn compact-btn coach-review-reply-open" type="button" data-review-open-sheet hidden>${recordedReply ? "Send ›" : "Reply ›"}</button>
       </div>
     </header>
+    <p class="coach-review-studio-caption"><strong>${escapeHtml(athlete.display_name)}</strong> ${escapeHtml(request.question || "Please review this attempt.")}</p>
     <div class="coach-review-views ${comparison ? "has-reference" : ""}" id="coach-review-views">
       <div class="coach-review-stage" id="coach-review-stage">
         <video id="coach-review-video" src="${escapeHtml(riderVideoUrl)}" crossorigin="anonymous" playsinline preload="auto" aria-label="Rider clip"></video>
         <canvas id="coach-review-canvas" class="coach-review-canvas ${state.videoReviewDrawEnabled ? "drawing" : ""}" aria-label="Video drawing layer"></canvas>
         <div class="coach-review-stage-label"><span>Rider clip</span><strong id="coach-review-speed-label">1×</strong></div>
+        <button class="coach-review-zoom-reset" type="button" data-review-zoom-reset hidden>Reset</button>
       </div>
       <div class="coach-review-stage coach-review-reference-stage" id="coach-review-reference-stage" ${comparison ? "" : "hidden"}>
-        <video id="coach-review-reference-video" ${comparison ? `src="${escapeHtml(comparison.url)}"` : ""} muted playsinline preload="metadata" aria-label="Reference clip"></video>
+        <video id="coach-review-reference-video" ${comparison ? `src="${escapeHtml(comparison.url)}"` : ""} muted playsinline preload="auto" aria-label="Reference clip"></video>
         <canvas id="coach-review-reference-canvas" class="coach-review-canvas ${state.videoReviewDrawEnabled ? "drawing" : ""}" aria-label="Reference clip drawing layer"></canvas>
         <div class="coach-review-stage-label"><span>Reference clip</span></div>
+        <button class="coach-review-zoom-reset" type="button" data-review-zoom-reset hidden>Reset</button>
       </div>
     </div>
     <div class="coach-review-playback" aria-label="Video playback controls">
       <div class="coach-review-timeline">
-        <input id="coach-review-scrubber" type="range" min="0" max="1000" value="0" aria-label="Video timeline">
+        <div class="coach-review-scrub-wrap"><output id="coach-review-bubble" class="coach-review-bubble" for="coach-review-scrubber" aria-hidden="true">0:00.00</output><input id="coach-review-scrubber" type="range" min="0" max="1000" value="0" aria-label="Video timeline"></div>
         <time id="coach-review-time">0:00.00 / 0:00</time>
       </div>
       <div class="coach-review-transport">
@@ -19909,19 +19964,22 @@ function coachReviewWorkspaceHtml(request) {
           <button class="coach-review-play" type="button" data-review-play>Play</button>
           <button type="button" data-review-step="1" aria-label="Next frame">Frame ›</button>
         </div>
-        <div class="coach-review-speed-row" role="group" aria-label="Playback speed">${[1, 0.5, 0.25, 0.125].map((speed) => `<button class="${speed === 1 ? "active" : ""}" type="button" data-review-speed="${speed}" aria-pressed="${speed === 1}" aria-label="${speed} times speed">${speed === 1 ? "1×" : speed === 0.5 ? "½×" : speed === 0.25 ? "¼×" : "⅛×"}</button>`).join("")}</div>
+        <div class="coach-review-speed-row" role="group" aria-label="Playback speed"><button type="button" class="coach-review-loop" data-review-loop aria-pressed="false" aria-label="Loop clip" title="Loop">↻</button>${[2, 1.5, 1.25, 1, 0.5, 0.25, 0.125].map((speed) => `<button class="${speed === 1 ? "active" : ""}" type="button" data-review-speed="${speed}" aria-pressed="${speed === 1}" aria-label="${speed} times speed">${({ 0.5: "½×", 0.25: "¼×", 0.125: "⅛×" })[speed] || `${speed}×`}</button>`).join("")}</div>
+        <button type="button" class="coach-review-quick-record" data-review-quick-record data-state="idle" aria-label="Record review" title="Record review" hidden><span class="coach-review-quick-record-dot" aria-hidden="true"></span><time data-review-quick-record-time>REC</time></button>
         <label class="coach-review-frame-rate">Frame rate<select id="coach-review-frame-rate" aria-label="Frame step rate">${[24, 25, 30, 50, 60, 120].map(fps => `<option value="${fps}" ${fps === (comparison?.frameRate || 30) ? "selected" : ""}>${fps} fps</option>`).join("")}</select></label>
       </div>
       <div class="coach-review-link-row" ${comparison ? "" : "hidden"}>
         <button type="button" class="secondary-btn compact-btn" data-review-link aria-pressed="${Boolean(comparison?.linked)}">${comparison?.linked ? "Unlink clips" : "Link frames"}</button>
         <span data-review-link-status role="status">${comparison?.linked ? "Linked playback" : "Pause both clips on the same moment."}</span>
+        <button type="button" class="secondary-btn compact-btn" data-review-overlay aria-pressed="${Boolean(state.videoReviewOverlay)}">${state.videoReviewOverlay ? "Side by side" : "Overlay clips"}</button>
+        <label class="coach-review-overlay-fade" ${state.videoReviewOverlay ? "" : "hidden"}>Fade<input type="range" min="10" max="90" value="${Math.round((state.videoReviewOverlayOpacity || 0.5) * 100)}" data-review-overlay-opacity aria-label="Second clip fade"></label>
       </div>
     </div>
     <details class="coach-review-reference-controls" ${comparison ? (comparison.linked ? "" : "open") : "hidden"}>
       <summary>Align reference clip</summary>
       <div class="coach-review-reference-body">
         <span class="coach-review-reference-name" data-review-reference-name>${escapeHtml(comparison?.name || "Reference clip")}</span>
-        <label for="coach-review-reference-scrubber">Reference position <output id="coach-review-reference-time">0:00.00</output></label>
+        <label for="coach-review-reference-scrubber"><span>Reference position</span> <output id="coach-review-reference-time">0:00.00</output></label>
         <input id="coach-review-reference-scrubber" type="range" min="0" max="1000" value="0" aria-label="Reference clip timeline for alignment">
         <div class="coach-review-reference-buttons"><button type="button" data-review-reference-step="-1" aria-label="Previous frame in reference clip">‹ Frame</button><button type="button" data-review-reference-play>Play reference</button><button type="button" data-review-reference-step="1" aria-label="Next frame in reference clip">Frame ›</button></div>
         <p class="coach-review-compare-private">The reference clip stays on this device. Record your review to send both views.</p>
@@ -19929,21 +19987,24 @@ function coachReviewWorkspaceHtml(request) {
     </details>
     <div class="coach-review-tool-deck">
       <div class="coach-review-analysis-tools" role="group" aria-label="On-screen drawing tools">
-        <button class="coach-review-draw-toggle ${state.videoReviewDrawEnabled ? "active" : ""}" type="button" data-review-draw-toggle aria-pressed="${state.videoReviewDrawEnabled}">${state.videoReviewDrawEnabled ? "Drawing on" : "Draw"}</button>
-        <button class="${state.videoReviewDrawTool === "pen" ? "active" : ""}" type="button" data-review-draw-tool="pen" aria-pressed="${state.videoReviewDrawTool === "pen"}">Pen</button>
-        <button class="${state.videoReviewDrawTool === "line" ? "active" : ""}" type="button" data-review-draw-tool="line" aria-pressed="${state.videoReviewDrawTool === "line"}">Line</button>
-        <button class="${state.videoReviewDrawTool === "arrow" ? "active" : ""}" type="button" data-review-draw-tool="arrow" aria-pressed="${state.videoReviewDrawTool === "arrow"}">Arrow</button>
+        <button class="coach-review-draw-toggle ${state.videoReviewDrawEnabled ? "active" : ""}" type="button" data-review-draw-toggle aria-pressed="${state.videoReviewDrawEnabled}">${state.videoReviewDrawEnabled ? "Draw on" : "Draw"}</button>
+        <button class="${state.videoReviewDrawTool === "pen" ? "active" : ""}" type="button" data-review-draw-tool="pen" aria-pressed="${state.videoReviewDrawTool === "pen"}" aria-label="Pen" title="Pen">✎</button>
+        <button class="${state.videoReviewDrawTool === "line" ? "active" : ""}" type="button" data-review-draw-tool="line" aria-pressed="${state.videoReviewDrawTool === "line"}" aria-label="Line" title="Line">／</button>
+        <button class="${state.videoReviewDrawTool === "arrow" ? "active" : ""}" type="button" data-review-draw-tool="arrow" aria-pressed="${state.videoReviewDrawTool === "arrow"}" aria-label="Arrow" title="Arrow">↗</button>
+        ${[["circle", "Circle", "◯"], ["box", "Box", "▢"], ["text", "Text", "Aa"], ["timer", "Stopwatch", "⏱"]].map(([tool, label, icon]) => `<button class="${state.videoReviewDrawTool === tool ? "active" : ""}" type="button" data-review-draw-tool="${tool}" aria-pressed="${state.videoReviewDrawTool === tool}" aria-label="${label}" title="${label}">${icon}</button>`).join("")}
+        <span class="coach-review-colour-dots" role="group" aria-label="Drawing colours">${["#ff3b30", "#ffd60a", "#30d158", "#20e3c3", "#0a84ff", "#ffffff"].map((colour) => `<button type="button" class="coach-review-colour-dot" data-review-colour-dot="${colour}" style="--dot:${colour}" aria-label="Colour ${colour}" aria-pressed="${String(state.videoReviewDrawColor).toLowerCase() === colour}"></button>`).join("")}</span>
         <label class="coach-review-colour"><input type="color" value="${escapeHtml(state.videoReviewDrawColor)}" aria-label="Drawing colour" data-review-draw-colour></label>
-        <button type="button" data-review-draw-undo>Undo</button>
-        <button type="button" data-review-draw-clear>Clear</button>
+        <button type="button" data-review-draw-undo aria-label="Undo" title="Undo">↶</button>
+        <button type="button" data-review-draw-clear aria-label="Clear drawings" title="Clear drawings">🗑</button>
       </div>
     </div>
     </section>
     ${recorderPanel}` : `<div class="coach-review-load-stage">
       <strong>Load ${escapeHtml(athleteFirstName)}’s clip</strong>
       <button class="primary-btn" type="button" data-load-help-video="${request.id}" data-coach-analysis="1">Open review player</button>
+      <button class="secondary-btn compact-btn coach-review-studio-back" type="button" data-review-studio-close>← Back to clips</button>
     </div>`;
-  const savedReply = hasSavedReply ? `<div class="coach-review-saved-reply"><strong>Feedback already sent</strong>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : ""}${coachVideoUrl ? `<video class="help-video" src="${escapeHtml(coachVideoUrl)}" controls playsinline preload="metadata"></video>` : ""}</div>` : "";
+  const savedReply = hasSavedReply ? `<div class="coach-review-saved-reply"><strong>Feedback already sent</strong>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : ""}${coachVideoUrl ? `<video class="help-video" src="${escapeHtml(coachVideoUrl)}" controls playsinline preload="metadata"></video><button class="secondary-btn compact-btn" type="button" data-save-help-video="${request.id}" data-save-kind="coach" data-save-name="${escapeHtml(`${athlete.display_name || "rider"}-coaching-review`)}">Save coaching video</button>` : ""}</div>` : "";
   return `<section class="coach-review-workspace" aria-label="Rider video analysis workspace">
     <header class="coach-review-workspace-head">
       <div class="person">${avatarHtml(athlete)}<div class="person-name"><div class="eyebrow">Private rider review</div><strong>${escapeHtml(athlete.display_name)}</strong><small>Submitted ${dateLabel(request.created_at)} · ${videoSizeLabel(request.video_size_bytes)} ${escapeHtml(videoFormat)}</small></div></div>
@@ -19956,9 +20017,12 @@ function coachReviewWorkspaceHtml(request) {
         <div class="coach-review-editor-footer"><span>Private · only you and ${escapeHtml(athleteFirstName)}</span><div class="video-actions">${originalRiderVideoUrl ? `<a class="secondary-btn compact-btn" href="${escapeHtml(originalRiderVideoUrl)}" target="_blank" rel="noopener">Original</a>` : ""}<button class="secondary-btn compact-btn" type="button" data-save-help-video="${request.id}" data-save-name="${escapeHtml(saveName)}">Download</button></div></div>
       </div>
       <aside class="coach-review-feedback">
+        <button class="coach-review-sheet-close" type="button" data-review-close-sheet aria-label="Back to the video">✕</button>
         <h3>Feedback for ${escapeHtml(athleteFirstName)}</h3>
+        ${recordedReply ? `<div class="coach-review-sheet-recording"><video src="${escapeHtml(recordedReply.url)}" controls playsinline preload="metadata"></video><div><strong>Your recorded review</strong><small>${videoReviewTimeLabel(recordedReply.durationSeconds)} · ${videoSizeLabel(recordedReply.file?.size)}</small><span><button class="secondary-btn compact-btn" type="button" data-review-sheet-save="${request.id}">Save video</button><button class="secondary-btn compact-btn" type="button" data-review-sheet-rerecord>Record again</button><button class="secondary-btn compact-btn" type="button" data-review-sheet-remove="${request.id}">Delete</button></span></div></div>` : ""}
         ${savedReply}
         <form class="reply-form" data-help-reply="${request.id}">
+          <div class="field coach-review-subject-field"><label for="central-subject-${request.id}">Subject</label><input id="central-subject-${request.id}" name="subject" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Barspin timing"></div>
           <div class="field"><label for="central-reply-${request.id}">Your coaching note</label><textarea id="central-reply-${request.id}" name="comment" placeholder="Try this next run: eyes through the turn, then drive the outside shoulder...">${escapeHtml(request.coach_comment || "")}</textarea></div>
           <details class="coach-review-alt-reply"><summary>${recordedReply ? "Replace recorded review" : "Attach a separate reply video"}</summary><div class="field"><label for="central-reply-video-${request.id}">Video file</label><input id="central-reply-video-${request.id}" name="video" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,video/*"><small>${recordedReply ? "Your studio recording is ready. A file selected here will replace it." : "Optional · up to 50 MB."}</small></div></details>
           <button class="primary-btn wide coach-review-send" type="submit">${recordedReply ? `Send review to ${escapeHtml(athleteFirstName)} →` : `Send feedback to ${escapeHtml(athleteFirstName)} →`}</button>
@@ -20126,6 +20190,7 @@ function bindCoachReviewComparison(refreshCanvas) {
     state.videoReviewComparisons.set(requestId, comparison);
     reference.src = comparison.url;
     reference.muted = true;
+    reference.load();
     showReference(comparison);
     fileInput.value = "";
     refresh();
@@ -20156,10 +20221,18 @@ function bindCoachReviewComparison(refreshCanvas) {
   reference.addEventListener("loadedmetadata", () => {
     if (!current()) return;
     const comparison = activeCoachReviewComparison();
+    // iPhone paints nothing until a frame is decoded: nudge the clip so its first frame shows.
+    if (comparison && !comparison.referenceTime && reference.paused) {
+      const shown = comparison.url;
+      const settle = () => { if (activeCoachReviewComparison()?.url !== shown || comparison.linked || comparison.playingWanted) return; reference.pause(); if (reference.currentTime < 0.3) reference.currentTime = 0.001; refresh(); };
+      try { reference.currentTime = 0.001; } catch (_) {}
+      if (reference.readyState < 2) Promise.resolve(reference.play()).then(settle, () => {});
+    }
     if (comparison?.referenceTime) reference.currentTime = Math.min(reference.duration, comparison.referenceTime);
     if (comparison?.riderTime) video.currentTime = Math.min(video.duration || comparison.riderTime, comparison.riderTime);
     refresh();
   });
+  reference.addEventListener("loadeddata", () => { if (current()) refresh(); });
   reference.addEventListener("timeupdate", () => { if (!current()) return; const comparison = activeCoachReviewComparison(); if (comparison) comparison.referenceTime = reference.currentTime; updateCoachReviewComparisonUi(); });
   reference.addEventListener("play", updateCoachReviewComparisonUi);
   reference.addEventListener("pause", updateCoachReviewComparisonUi);
@@ -20277,7 +20350,7 @@ function resetVideoReviewPrivateState() {
   state.videoReviewDrawings.clear();
   state.runVideoReviewReturn = null;
   state.videoReviewActiveRequestId = "";
-  state.videoReviewStatus = "all";
+  state.videoReviewStatus = "new";
   state.videoReviewRider = "all";
   state.videoReviewSearch = "";
   state.videoReviewSearchTimer = null;
@@ -20327,6 +20400,36 @@ function drawCoachReviewShape(context, drawing, width, height) {
   }
   const start = point(points[0]);
   const end = point(points[points.length - 1]);
+  if (drawing.tool === "text" || drawing.tool === "timer") {
+    let label = String(drawing.text || "");
+    if (drawing.tool === "timer") {
+      const now = Number(document.querySelector("#coach-review-video")?.currentTime || 0);
+      const elapsed = Math.max(0, now - Number(drawing.start || 0));
+      label = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${(elapsed % 60).toFixed(3).padStart(6, "0")}`;
+    }
+    if (!label) return;
+    const size = Math.max(14, Math.round(width * 0.045));
+    context.font = `${drawing.tool === "timer" ? "700" : "800"} ${size}px ${drawing.tool === "timer" ? "ui-monospace, Menlo, monospace" : "sans-serif"}`;
+    context.textBaseline = "middle";
+    const textWidth = context.measureText(label).width;
+    const padX = size * 0.4, boxHeight = size * 1.5;
+    const x = Math.min(Math.max(0, start.x), Math.max(0, width - textWidth - padX * 2));
+    const y = Math.min(Math.max(boxHeight / 2, start.y), height - boxHeight / 2);
+    context.fillStyle = "rgba(0, 0, 0, 0.62)";
+    context.fillRect(x, y - boxHeight / 2, textWidth + padX * 2, boxHeight);
+    context.fillStyle = drawing.tool === "timer" ? "#ffffff" : (drawing.color || "#20e3c3");
+    context.fillText(label, x + padX, y);
+    return;
+  }
+  if (drawing.tool === "circle" || drawing.tool === "box") {
+    const left = Math.min(start.x, end.x), top = Math.min(start.y, end.y);
+    const boxWidth = Math.abs(end.x - start.x), boxHeight = Math.abs(end.y - start.y);
+    context.beginPath();
+    if (drawing.tool === "box") context.rect(left, top, boxWidth, boxHeight);
+    else context.ellipse(left + boxWidth / 2, top + boxHeight / 2, Math.max(1, boxWidth / 2), Math.max(1, boxHeight / 2), 0, 0, Math.PI * 2);
+    context.stroke();
+    return;
+  }
   context.beginPath();
   context.moveTo(start.x, start.y);
   context.lineTo(end.x, end.y);
@@ -20389,21 +20492,47 @@ function paintCoachReviewRecordingFrame(session) {
   context.fillStyle = "#000";
   context.fillRect(0, 0, outputCanvas.width, outputCanvas.height);
   const clipRects = { rider: { x: 0, y: 0, width: outputCanvas.width, height: outputCanvas.height } };
-  if (referenceVideo) {
+  // Draw a clip into its rectangle with the coach's zoom/position, cropped to the given area.
+  const paintClip = (video, view, rect, area) => {
+    const zoom = state.videoReviewZoom?.get(requestId)?.[view];
+    if (!zoom || (zoom.scale === 1 && !zoom.x && !zoom.y)) return context.drawImage(video, rect.x, rect.y, rect.width, rect.height);
+    const width = rect.width * zoom.scale, height = rect.height * zoom.scale;
+    context.save();
+    context.beginPath();
+    context.rect(area.x, area.y, area.width, area.height);
+    context.clip();
+    context.drawImage(video, rect.x + (rect.width - width) / 2 + zoom.x * rect.width, rect.y + (rect.height - height) / 2 + zoom.y * rect.height, width, height);
+    context.restore();
+  };
+  const whole = { x: 0, y: 0, width: outputCanvas.width, height: outputCanvas.height };
+  if (referenceVideo && state.videoReviewOverlay) {
+    const fit = (video, view) => {
+      const scale = Math.min(outputCanvas.width / video.videoWidth, outputCanvas.height / video.videoHeight);
+      const width = video.videoWidth * scale, height = video.videoHeight * scale;
+      const rect = { x: (outputCanvas.width - width) / 2, y: (outputCanvas.height - height) / 2, width, height };
+      paintClip(video, view, rect, whole);
+      return rect;
+    };
+    clipRects.rider = fit(sourceVideo, "rider");
+    context.save();
+    context.globalAlpha = Math.min(0.9, Math.max(0.1, Number(state.videoReviewOverlayOpacity || 0.5)));
+    fit(referenceVideo, "reference");
+    context.restore();
+  } else if (referenceVideo) {
     const gap = 12, half = (outputCanvas.width - gap * 3) / 2;
-    const contain = (video, left) => {
+    const contain = (video, left, view) => {
       const scale = Math.min(half / video.videoWidth, (outputCanvas.height - 64) / video.videoHeight);
       const width = video.videoWidth * scale, height = video.videoHeight * scale;
       const rect = { x: left + (half - width) / 2, y: 52 + (outputCanvas.height - 64 - height) / 2, width, height };
-      context.drawImage(video, rect.x, rect.y, width, height);
+      paintClip(video, view, rect, { x: left, y: 52, width: half, height: outputCanvas.height - 64 });
       return rect;
     };
-    clipRects.rider = contain(sourceVideo, gap);
-    clipRects.reference = contain(referenceVideo, gap * 2 + half);
+    clipRects.rider = contain(sourceVideo, gap, "rider");
+    clipRects.reference = contain(referenceVideo, gap * 2 + half, "reference");
     context.fillStyle = "#eaf4f8"; context.font = "600 20px sans-serif"; context.textBaseline = "top";
     context.fillText("Rider clip", gap + 8, 16);
     context.fillText("Second view", gap * 2 + half + 8, 16);
-  } else if (sourceVideo.readyState >= 2) context.drawImage(sourceVideo, 0, 0, outputCanvas.width, outputCanvas.height);
+  } else if (sourceVideo.readyState >= 2) paintClip(sourceVideo, "rider", whole, whole);
   const drawings = state.videoReviewDrawings.get(requestId) || [];
   const draft = state.videoReviewActiveRequestId === requestId ? state.videoReviewDraftDrawing : null;
   for (const [view, rect] of Object.entries(clipRects)) {
@@ -20730,7 +20859,13 @@ function updateCoachReviewPlayerUi() {
   if (!video) return;
   if (scrubber) scrubber.value = String(video.duration ? Math.round((video.currentTime / video.duration) * 1000) : 0);
   if (time) time.textContent = `${coachReviewFrameTime(video.currentTime)} / ${videoReviewTimeLabel(video.duration)}`;
-  if (play) play.textContent = video.paused ? "Play" : "Pause";
+  if (play) { play.textContent = video.paused ? "Play" : "Pause"; play.dataset.state = video.paused ? "paused" : "playing"; }
+  const bubble = document.querySelector("#coach-review-bubble");
+  if (bubble) {
+    bubble.textContent = coachReviewFrameTime(video.currentTime);
+    bubble.style.setProperty("--pos", String(video.duration ? Math.min(1, Math.max(0, video.currentTime / video.duration)) : 0));
+  }
+  if (activeCoachReviewDrawings().some((drawing) => drawing?.tool === "timer")) redrawCoachReviewCanvas();
 }
 
 function bindCoachVideoReviewEditor() {
@@ -20775,11 +20910,12 @@ function bindCoachVideoReviewEditor() {
       canvas.style.height = `${displayHeight}px`;
     }
     redrawCoachReviewCanvas();
+    applyZoom();
   });
   const updateExpand = () => {
     const expanded = Boolean(player && (fullscreen() === player || player.classList.contains("is-expanded")));
     if (expand) {
-      expand.textContent = expanded ? "Exit expanded view" : "⛶ Expand";
+      expand.textContent = expanded ? "✕ Close" : "⛶ Expand";
       expand.setAttribute("aria-expanded", String(expanded));
       expand.setAttribute("aria-label", expanded ? "Exit expanded view" : "Expand analysis player");
     }
@@ -20805,6 +20941,26 @@ function bindCoachVideoReviewEditor() {
       notify("This video could not play in this browser. Use Open or Download original instead.", "error");
     }
   });
+  // Small record button inside the player: it presses the main record button and mirrors its state.
+  const quickRecord = document.querySelector("[data-review-quick-record]");
+  const mainRecord = document.querySelector("[data-review-record-toggle]");
+  const recorderPanel = document.querySelector(".coach-review-recorder");
+  if (quickRecord && mainRecord && recorderPanel) {
+    quickRecord.hidden = false;
+    const mirrorRecordState = () => {
+      const recording = recorderPanel.classList.contains("is-recording");
+      const busy = !recording && (recorderPanel.classList.contains("is-finalising") || mainRecord.disabled);
+      quickRecord.dataset.state = recording ? "recording" : busy ? "busy" : "idle";
+      quickRecord.disabled = busy;
+      quickRecord.setAttribute("aria-label", recording ? "Stop recording" : "Record review");
+      const clock = quickRecord.querySelector("[data-review-quick-record-time]");
+      const label = recording ? (document.querySelector("[data-review-record-time]")?.textContent || "0:00") : busy ? "…" : "REC";
+      if (clock && clock.textContent !== label) clock.textContent = label;
+    };
+    quickRecord.addEventListener("click", () => { if (!mainRecord.disabled) mainRecord.click(); });
+    new MutationObserver(mirrorRecordState).observe(recorderPanel, { attributes: true, childList: true, characterData: true, subtree: true });
+    mirrorRecordState();
+  }
   document.querySelector("[data-review-record-toggle]")?.addEventListener("click", (event) => {
     const requestId = event.currentTarget.dataset.reviewRequest;
     if (state.videoReviewRecording?.requestId === requestId) stopCoachReviewRecording();
@@ -20830,6 +20986,15 @@ function bindCoachVideoReviewEditor() {
     if (!video.duration) return;
     seekCoachReviewVideos((Number(event.target.value || 0) / 1000) * video.duration);
   });
+  // Expanded view shows one speed button; tapping it opens the list, like a menu.
+  const speedRow = document.querySelector(".coach-review-speed-row");
+  speedRow?.addEventListener("click", (event) => {
+    const target = event.target.closest("[data-review-speed]");
+    const compact = Boolean(player && (fullscreen() === player || player.classList.contains("is-expanded")));
+    if (!target || !compact) return;
+    if (!speedRow.classList.contains("open")) { speedRow.classList.add("open"); event.stopPropagation(); return; }
+    speedRow.classList.remove("open");
+  }, true);
   document.querySelectorAll("[data-review-speed]").forEach((button) => button.addEventListener("click", () => {
     const requestedSpeed = Number(button.dataset.reviewSpeed || 1);
     try {
@@ -20848,6 +21013,7 @@ function bindCoachVideoReviewEditor() {
   }));
   expand?.addEventListener("click", async () => {
     if (!player || state.videoReviewRecording || state.videoReviewRecordingStarting) return;
+    if (player.dataset.studio === "1") return closeCoachReviewStudio();
     if (fullscreen() === player) {
       const exit = document.exitFullscreen || document.webkitExitFullscreen;
       await exit?.call(document);
@@ -20871,7 +21037,7 @@ function bindCoachVideoReviewEditor() {
     updateExpand();
   });
   player?.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || !player.classList.contains("is-expanded")) return;
+    if (event.key !== "Escape" || !player.classList.contains("is-expanded") || player.dataset.studio === "1") return;
     event.preventDefault();
     player.classList.remove("is-expanded");
     updateExpand();
@@ -20882,7 +21048,7 @@ function bindCoachVideoReviewEditor() {
     for (const pane of panes) pane.canvas.classList.toggle("drawing", state.videoReviewDrawEnabled);
     event.currentTarget.classList.toggle("active", state.videoReviewDrawEnabled);
     event.currentTarget.setAttribute("aria-pressed", String(state.videoReviewDrawEnabled));
-    event.currentTarget.textContent = state.videoReviewDrawEnabled ? "Drawing on" : "Draw";
+    event.currentTarget.textContent = state.videoReviewDrawEnabled ? "Draw on" : "Draw";
     if (state.videoReviewDrawEnabled) pauseCoachReviewVideos();
   });
   document.querySelectorAll("[data-review-draw-tool]").forEach((button) => button.addEventListener("click", () => {
@@ -20892,7 +21058,35 @@ function bindCoachVideoReviewEditor() {
       entry.setAttribute("aria-pressed", String(entry === button));
     });
   }));
-  document.querySelector("[data-review-draw-colour]")?.addEventListener("input", (event) => { state.videoReviewDrawColor = event.target.value; });
+  const markColourDots = () => document.querySelectorAll("[data-review-colour-dot]").forEach((dot) => dot.setAttribute("aria-pressed", String(dot.dataset.reviewColourDot === String(state.videoReviewDrawColor).toLowerCase())));
+  document.querySelector("[data-review-draw-colour]")?.addEventListener("input", (event) => { state.videoReviewDrawColor = event.target.value; markColourDots(); });
+  document.querySelectorAll("[data-review-colour-dot]").forEach((dot) => dot.addEventListener("click", () => {
+    state.videoReviewDrawColor = dot.dataset.reviewColourDot;
+    const picker = document.querySelector("[data-review-draw-colour]");
+    if (picker) picker.value = state.videoReviewDrawColor;
+    markColourDots();
+  }));
+  document.querySelector("[data-review-loop]")?.addEventListener("click", (event) => {
+    video.loop = !video.loop;
+    const reference = document.querySelector("#coach-review-reference-video");
+    if (reference) reference.loop = video.loop;
+    event.currentTarget.classList.toggle("active", video.loop);
+    event.currentTarget.setAttribute("aria-pressed", String(video.loop));
+  });
+  const applyOverlay = () => {
+    const views = document.querySelector("#coach-review-views");
+    const on = Boolean(state.videoReviewOverlay && activeCoachReviewComparison());
+    views?.classList.toggle("overlay-mode", on);
+    views?.style.setProperty("--overlay-opacity", String(state.videoReviewOverlayOpacity || 0.5));
+    const toggle = document.querySelector("[data-review-overlay]");
+    if (toggle) { toggle.textContent = state.videoReviewOverlay ? "Side by side" : "Overlay clips"; toggle.setAttribute("aria-pressed", String(Boolean(state.videoReviewOverlay))); }
+    const fade = document.querySelector(".coach-review-overlay-fade");
+    if (fade) fade.hidden = !state.videoReviewOverlay;
+    refreshCanvas();
+  };
+  document.querySelector("[data-review-overlay]")?.addEventListener("click", () => { state.videoReviewOverlay = !state.videoReviewOverlay; applyOverlay(); });
+  document.querySelector("[data-review-overlay-opacity]")?.addEventListener("input", (event) => { state.videoReviewOverlayOpacity = Number(event.target.value) / 100; applyOverlay(); });
+  applyOverlay();
   document.querySelector("[data-review-draw-undo]")?.addEventListener("click", () => { activeCoachReviewDrawings().pop(); redrawCoachReviewCanvas(); });
   document.querySelector("[data-review-draw-clear]")?.addEventListener("click", () => { state.videoReviewDrawings.set(state.videoReviewActiveRequestId, []); redrawCoachReviewCanvas(); });
   let activePointerId = null;
@@ -20902,6 +21096,16 @@ function bindCoachVideoReviewEditor() {
       if (!state.videoReviewDrawEnabled || event.isPrimary === false || activePointerId !== null) return;
       event.preventDefault();
       pauseCoachReviewVideos();
+      if (state.videoReviewDrawTool === "text" || state.videoReviewDrawTool === "timer") {
+        const at = coachReviewCanvasPoint(canvas, event);
+        if (state.videoReviewDrawTool === "timer") activeCoachReviewDrawings().push({ view, tool: "timer", points: [at], start: Number(video.currentTime || 0) });
+        else {
+          const text = (window.prompt("Text to show on the video", "") || "").trim().slice(0, 60);
+          if (text) activeCoachReviewDrawings().push({ view, tool: "text", color: state.videoReviewDrawColor, points: [at], text });
+        }
+        redrawCoachReviewCanvas();
+        return;
+      }
       activePointerId = event.pointerId;
       canvas.setPointerCapture?.(event.pointerId);
       state.videoReviewDraftDrawing = { view, tool: state.videoReviewDrawTool, color: state.videoReviewDrawColor, points: [coachReviewCanvasPoint(canvas, event)] };
@@ -20932,6 +21136,107 @@ function bindCoachVideoReviewEditor() {
     };
     canvas.addEventListener("pointercancel", cancelDrawing);
     canvas.addEventListener("lostpointercapture", cancelDrawing);
+  }
+  // Pinch (or scroll) to zoom and drag to move each clip, so two clips can be lined up.
+  // Zoom is stored per clip as { scale, x, y } with x/y as a fraction of the clip's shown size.
+  const zoomFor = (view, create = false) => {
+    const requestId = state.videoReviewActiveRequestId;
+    if (!state.videoReviewZoom) state.videoReviewZoom = new Map();
+    let entry = state.videoReviewZoom.get(requestId);
+    if (!entry && create) { entry = {}; state.videoReviewZoom.set(requestId, entry); }
+    if (entry && !entry[view] && create) entry[view] = { scale: 1, x: 0, y: 0 };
+    return entry?.[view] || null;
+  };
+  const shownSize = (paneVideo) => {
+    const ratio = paneVideo.videoWidth && paneVideo.videoHeight ? paneVideo.videoWidth / paneVideo.videoHeight : 1;
+    const width = Math.min(paneVideo.clientWidth, paneVideo.clientHeight * ratio) || 1;
+    return { width, height: width / ratio };
+  };
+  const clampZoom = (zoom) => {
+    zoom.scale = Math.min(6, Math.max(1, zoom.scale));
+    const limit = (zoom.scale - 1) / 2 + 0.35;
+    zoom.x = Math.min(limit, Math.max(-limit, zoom.x));
+    zoom.y = Math.min(limit, Math.max(-limit, zoom.y));
+    if (zoom.scale < 1.02 && Math.abs(zoom.x) < 0.02 && Math.abs(zoom.y) < 0.02) Object.assign(zoom, { scale: 1, x: 0, y: 0 });
+  };
+  function applyZoom() {
+    for (const pane of panes) {
+      const zoom = zoomFor(pane.view);
+      const moved = Boolean(zoom && (zoom.scale !== 1 || zoom.x || zoom.y));
+      const size = shownSize(pane.video);
+      pane.video.style.transform = moved ? `translate(${zoom.x * size.width}px, ${zoom.y * size.height}px) scale(${zoom.scale})` : "";
+      pane.stage.classList.toggle("is-zoomed", moved);
+      const reset = pane.stage.querySelector("[data-review-zoom-reset]");
+      if (reset) { reset.hidden = !moved; if (moved) reset.textContent = `${zoom.scale.toFixed(1)}× · Reset`; }
+    }
+  }
+  for (const pane of panes) {
+    const { stage, view } = pane;
+    const touches = new Map();
+    let gesture = null;
+    const local = (event) => { const box = stage.getBoundingClientRect(); return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2 }; };
+    const begin = () => {
+      const zoom = zoomFor(view, true);
+      const size = shownSize(pane.video);
+      const points = [...touches.values()];
+      const mid = points.length > 1 ? { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 } : points[0];
+      const spread = points.length > 1 ? Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) || 1 : 0;
+      gesture = { zoom, size, mid, spread, scale: zoom.scale, x: zoom.x * size.width, y: zoom.y * size.height, count: points.length };
+    };
+    const zoomAround = (zoom, size, point, startScale, startX, startY, nextScale, nextPoint) => {
+      // Keep the spot under the fingers under the fingers.
+      const anchorX = (point.x - startX) / startScale, anchorY = (point.y - startY) / startScale;
+      zoom.scale = Math.min(6, Math.max(1, nextScale));
+      zoom.x = (nextPoint.x - anchorX * zoom.scale) / size.width;
+      zoom.y = (nextPoint.y - anchorY * zoom.scale) / size.height;
+      clampZoom(zoom);
+    };
+    stage.addEventListener("pointerdown", (event) => {
+      if (event.target.closest("button")) return;
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      touches.set(event.pointerId, local(event));
+      if (touches.size === 2) {
+        // A second finger means zoom, not draw: drop any half-drawn line.
+        if (state.videoReviewDraftDrawing) { state.videoReviewDraftDrawing = null; activePointerId = null; redrawCoachReviewCanvas(); }
+        event.stopPropagation();
+        begin();
+      } else if (touches.size === 1 && !state.videoReviewDrawEnabled && zoomFor(view)?.scale > 1) begin();
+    }, true);
+    stage.addEventListener("pointermove", (event) => {
+      if (!touches.has(event.pointerId)) return;
+      touches.set(event.pointerId, local(event));
+      if (!gesture || gesture.count !== touches.size) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const points = [...touches.values()];
+      if (points.length > 1) {
+        const mid = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+        const spread = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) || 1;
+        zoomAround(gesture.zoom, gesture.size, gesture.mid, gesture.scale, gesture.x, gesture.y, gesture.scale * spread / gesture.spread, mid);
+      } else zoomAround(gesture.zoom, gesture.size, gesture.mid, gesture.scale, gesture.x, gesture.y, gesture.scale, points[0]);
+      applyZoom();
+    }, true);
+    const release = (event) => {
+      if (!touches.delete(event.pointerId)) return;
+      const wasGesture = Boolean(gesture);
+      gesture = null;
+      if (wasGesture) event.stopPropagation();
+      if (touches.size === 1 && wasGesture && !state.videoReviewDrawEnabled) begin();
+    };
+    stage.addEventListener("pointerup", release, true);
+    stage.addEventListener("pointercancel", release, true);
+    stage.addEventListener("wheel", (event) => {
+      if (!player?.classList.contains("is-expanded")) return;
+      event.preventDefault();
+      const zoom = zoomFor(view, true), size = shownSize(pane.video), point = local(event);
+      zoomAround(zoom, size, point, zoom.scale, zoom.x * size.width, zoom.y * size.height, zoom.scale * Math.exp(-event.deltaY * (event.ctrlKey ? 0.012 : 0.0022)), point);
+      applyZoom();
+    }, { passive: false });
+    stage.querySelector("[data-review-zoom-reset]")?.addEventListener("click", () => {
+      const zoom = zoomFor(view);
+      if (zoom) Object.assign(zoom, { scale: 1, x: 0, y: 0 });
+      applyZoom();
+    });
   }
   bindCoachReviewComparison(refreshCanvas);
   refreshCanvas();
@@ -21002,26 +21307,22 @@ async function renderVideoReviews() {
     return statusMatch && riderMatch && (!search || haystack.includes(search));
   });
   const newCount = requests.filter((request) => !["replied", "reviewed"].includes(request.status || "new")).length;
-  if (!filtered.some((request) => request.id === state.videoReviewActiveRequestId)) {
-    state.videoReviewActiveRequestId = (filtered.find((request) => !["replied", "reviewed"].includes(request.status || "open")) || filtered[0])?.id || "";
-  }
+  // The page is the list of clips. A clip only opens (as the full-screen studio) when the coach taps it.
+  if (!requests.some((request) => request.id === state.videoReviewActiveRequestId)) state.videoReviewActiveRequestId = "";
   if (previousActiveRequestId && previousActiveRequestId !== state.videoReviewActiveRequestId) releaseVideoReviewMedia(previousActiveRequestId);
-  const activeRequest = filtered.find((request) => request.id === state.videoReviewActiveRequestId) || null;
+  const activeRequest = requests.find((request) => request.id === state.videoReviewActiveRequestId) || null;
   const runReturn = state.runVideoReviewReturn;
   const canReturnToRun = runReturn && state.runBuilder === runReturn.builder;
-  const activeReviewHtml = activeRequest
-    ? coachReviewWorkspaceHtml(activeRequest)
-    : `<div class="empty compact-empty">No videos match those filters.</div>`;
+  const activeReviewHtml = activeRequest ? coachReviewWorkspaceHtml(activeRequest) : "";
   document.querySelector("#view").innerHTML = `
     <header class="video-review-hero">
       <div><h1>Video <span>analysis</span></h1><p>${newCount} ${newCount === 1 ? "clip needs" : "clips need"} a reply</p></div>
       <div class="video-review-header-actions">
         ${canReturnToRun ? '<button class="secondary-btn compact-btn" type="button" data-review-return-run>← Back to run</button>' : ""}
-        <a class="secondary-btn compact-btn video-review-queue-link" href="#video-review-queue">Choose clip</a>
       </div>
     </header>
-    <section class="coach-review-console">
-      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>Incoming clips</span><strong>Choose a rider</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}<div class="coach-review-queue-list">${filtered.length ? filtered.map(coachReviewQueueItemHtml).join("") : `<div class="empty compact-empty">Nothing waiting.</div>`}</div></aside>
+    <section class="coach-review-console ${activeRequest ? "has-active" : "list-only"}">
+      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>${state.videoReviewStatus === "new" ? "Waiting on you" : "Clips"}</span><strong>Tap a clip to review</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}<div class="coach-review-queue-list">${filtered.length ? filtered.map(coachReviewQueueItemHtml).join("") : `<div class="empty compact-empty">${state.videoReviewStatus === "new" ? "All caught up. Nothing is waiting on a reply." : "No videos match those filters."}</div>`}</div></aside>
       <div class="coach-review-active">${activeReviewHtml}</div>
     </section>`;
   document.querySelector("[data-review-return-run]")?.addEventListener("click", async () => {
@@ -21061,14 +21362,12 @@ async function renderVideoReviews() {
     const userId = state.user?.id;
     disableStaleCoachReviewRecordButton();
     state.videoReviewActiveRequestId = requestId;
+    state.videoReviewAutoLoadId = "";
     if (previousRequestId && previousRequestId !== requestId) releaseVideoReviewMedia(previousRequestId);
     state.videoReviewDrawEnabled = false;
     state.videoReviewDraftDrawing = null;
+    button.classList.add("is-opening");
     await renderVideoReviews();
-    if (state.view === "videoReviews" && state.user?.id === userId && state.videoReviewActiveRequestId === requestId
-        && window.matchMedia("(max-width: 780px)").matches) {
-      document.querySelector(".coach-review-active")?.scrollIntoView({ block: "start" });
-    }
   }));
   document.querySelectorAll("[data-open-student]").forEach((button) => button.addEventListener("click", () => {
     state.selectedAthleteId = button.dataset.openStudent;
@@ -21078,7 +21377,68 @@ async function renderVideoReviews() {
   document.querySelectorAll("[data-load-help-video]").forEach((button) => button.addEventListener("click", loadHelpVideo));
   document.querySelectorAll("[data-save-help-video]").forEach((button) => button.addEventListener("click", saveHelpVideo));
   document.querySelectorAll("[data-mark-help-reviewed]").forEach((button) => button.addEventListener("click", markHelpReviewed));
-  if (activeRequest) bindCoachVideoReviewEditor();
+  if (activeRequest) {
+    bindCoachVideoReviewEditor();
+    openCoachReviewStudio(activeRequest.id);
+  }
+}
+
+// Full-screen review studio: the clip fills the screen, and the reply form slides up as a sheet.
+function openCoachReviewStudio(requestId) {
+  const workspace = document.querySelector(".coach-review-workspace");
+  if (!workspace) return;
+  document.querySelectorAll("[data-review-studio-close]").forEach((button) => button.addEventListener("click", closeCoachReviewStudio));
+  const player = document.querySelector("#coach-review-player");
+  if (!player) {
+    const load = document.querySelector(".coach-review-load-stage [data-load-help-video]");
+    if (load && state.videoReviewAutoLoadId !== requestId) { state.videoReviewAutoLoadId = requestId; load.click(); }
+    return;
+  }
+  player.dataset.studio = "1";
+  player.classList.add("is-expanded");
+  state.videoReviewFullscreenHandler?.();
+  const busy = () => Boolean(state.videoReviewRecording || state.videoReviewRecordingStarting);
+  const setSheet = (open) => { if (open) pauseCoachReviewVideos(); workspace.classList.toggle("sheet-open", open); };
+  const opener = document.querySelector("[data-review-open-sheet]");
+  if (opener) { opener.hidden = false; opener.addEventListener("click", () => { if (!busy()) setSheet(true); }); }
+  document.querySelectorAll("[data-review-close-sheet]").forEach((button) => button.addEventListener("click", () => setSheet(false)));
+  document.querySelector("[data-review-sheet-rerecord]")?.addEventListener("click", () => {
+    setSheet(false);
+    document.querySelector("[data-review-record-toggle]")?.click();
+  });
+  document.querySelector("[data-review-sheet-save]")?.addEventListener("click", async (event) => {
+    const reply = state.videoReviewRecordedReplies.get(event.currentTarget.dataset.reviewSheetSave);
+    if (!reply?.file) return notify("There is no recording to save yet.", "error");
+    const extension = /mp4/.test(reply.file.type) ? "mp4" : /quicktime/.test(reply.file.type) ? "mov" : "webm";
+    const rider = (document.querySelector(".coach-review-studio-caption strong")?.textContent || "rider").trim().replace(/[^\w-]+/g, "-");
+    const file = new File([reply.file], `${rider}-coaching-review.${extension}`, { type: reply.file.type });
+    try {
+      // Phones: the share sheet lets the coach save to Photos or Files.
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: "Coaching review" }); return; }
+    } catch (error) { if (error?.name === "AbortError") return; }
+    const link = document.createElement("a");
+    link.href = reply.url; link.download = file.name;
+    document.body.append(link); link.click(); link.remove();
+    notify("Coaching video saved.");
+  });
+  document.querySelector("[data-review-sheet-remove]")?.addEventListener("click", async (event) => {
+    clearCoachRecordedReply(event.currentTarget.dataset.reviewSheetRemove);
+    notify("Recorded review removed.");
+    await renderVideoReviews();
+  });
+  // A finished recording goes straight to the send sheet.
+  if (state.videoReviewRecordedReplies.has(requestId)) setSheet(true);
+}
+
+async function closeCoachReviewStudio() {
+  if (state.videoReviewRecording || state.videoReviewRecordingStarting) return notify("Stop the recording first.", "error");
+  const requestId = state.videoReviewActiveRequestId;
+  state.videoReviewActiveRequestId = "";
+  state.videoReviewAutoLoadId = "";
+  state.videoReviewDrawEnabled = false;
+  state.videoReviewDraftDrawing = null;
+  if (requestId && !state.videoReviewRecordedReplies.has(requestId)) releaseVideoReviewMedia(requestId);
+  await renderVideoReviews();
 }
 
 async function fetchHelpVideoMedia(requestId) {
@@ -21200,6 +21560,7 @@ async function markHelpReviewed(event) {
   }
   invalidateHelpRequestData();
   notify("Video marked reviewed.");
+  if (state.videoReviewActiveRequestId === button.dataset.markHelpReviewed) state.videoReviewActiveRequestId = "";
   await renderVideoReviews();
 }
 

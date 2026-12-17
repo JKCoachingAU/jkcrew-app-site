@@ -64,6 +64,9 @@ replaceExact("app.js", /const SUPABASE_URL = "https:\/\/[a-z0-9]+\.supabase\.co"
 replaceExact("app.js", /const SUPABASE_KEY = "sb_publishable_[A-Za-z0-9_-]+";/, `const SUPABASE_KEY = "${GB_KEY}";`);
 replaceExact("index.html", `<link rel="preconnect" href="https://${MAIN_REF}.supabase.co" crossorigin>`, `<link rel="preconnect" href="${GB_URL}" crossorigin>`);
 
+// 1b. GB Squad members get a one-time welcome banner on their first sign-in.
+replaceExact("app.js", "const GB_SQUAD_COPY = false;", "const GB_SQUAD_COPY = true;");
+
 // 2. The arcade game is shared with the main site, one folder up.
 replaceExact("app.js", "const yardFromRiley = /\\/riley-test(?:\\/index\\.html)?\\/?$/.test(window.location.pathname);", "const yardFromRiley = true; // GB copy: game files live one folder up.");
 

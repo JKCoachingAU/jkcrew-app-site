@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.227";
+const RELEASE_VERSION = "2.14.228";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -3210,6 +3210,30 @@ function resetPageExpansions({ expandedNavGroup = "" } = {}) {
   });
 }
 
+const GB_SQUAD_COPY = false; // tools/build-gb-copy.mjs switches this on for the GB Squad copy only.
+// First sign-in welcome (GB Squad copy): a banner on the first screen, shown until the person taps it away.
+window.showSquadWelcome = !GB_SQUAD_COPY ? null : () => {
+  const userId = state.user?.id;
+  const view = document.querySelector("#view");
+  if (!userId || !view || view.querySelector(".squad-welcome")) return;
+  const key = `jkc-welcome-seen-${userId}`;
+  try { if (localStorage.getItem(key)) return; } catch (_) { return; }
+  const name = String(state.profile?.display_name || "").trim().split(/\s+/)[0] || "";
+  const role = state.profile?.role;
+  const line = isCoachRole(role) ? "Your riders, sessions, trick lists and video reviews all live here."
+    : role === "parent" ? "Your rider's week, progress and events all live here."
+    : "Your trick list, progress and coach feedback all live here.";
+  const banner = document.createElement("section");
+  banner.className = "squad-welcome";
+  banner.setAttribute("role", "status");
+  banner.innerHTML = `<div><div class="eyebrow">Welcome</div><h2>Welcome to the <span>JK Coaching</span> app${name ? `, ${escapeHtml(name)}` : ""}</h2><p>${line}</p></div><button class="primary-btn" type="button">Let’s go</button>`;
+  banner.querySelector("button").addEventListener("click", () => {
+    try { localStorage.setItem(key, new Date().toISOString()); } catch (_) {}
+    banner.remove();
+  });
+  view.prepend(banner);
+};
+
 async function navigate(view, options = {}) {
   const viewerId = state.user?.id;
   const setupVersion = state.sessionSetupVersion;
@@ -3410,6 +3434,7 @@ async function navigate(view, options = {}) {
     state.startupPromptsPending = false;
     mountStartupPrompts();
   }
+  if (navigationCompleted && state.view === view) window.showSquadWelcome?.();
 }
 
 function teardownRealtimeSync() {
