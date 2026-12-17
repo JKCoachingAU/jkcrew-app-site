@@ -22,9 +22,16 @@ button.year-goal-tick:not(:disabled):hover { border-color: var(--aqua); }
 .year-goal-row.is-done .year-goal-tick { border-color: var(--aqua); background: var(--aqua); opacity: 1; }
 .year-goal-row.is-done strong { color: var(--muted); text-decoration: line-through; }
 .year-goal-when { color: var(--muted); font: 700 0.62rem var(--mono); letter-spacing: 0.04em; text-align: right; text-transform: uppercase; white-space: nowrap; }
-.year-goal-when.is-late { color: #ffb14a; white-space: normal; max-width: 110px; }
+.year-goal-when.is-late { color: #ffb14a; }
 .year-goals-next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; padding: 12px; border-radius: 12px; background: rgba(32,227,195,0.1); line-height: 1.4; }
+.year-goals-next > span { flex: 1 1 200px; min-width: 0; }
 .year-goals-next button { margin-left: auto; }
+.year-goals-next.is-late { background: rgba(255,177,74,0.12); }
+.year-goals-done { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); }
+.year-goals-done > summary { cursor: pointer; color: var(--muted); font: 800 0.64rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.year-goals-skeleton { min-height: 118px; }
+.year-goals-skeleton i { display: block; height: 14px; margin-top: 12px; border-radius: 7px; background: rgba(255,255,255,0.07); }
+.year-goals-skeleton i:last-child { width: 55%; }
 .year-goals-note { margin: 14px 0 0; padding: 10px 12px; border-left: 3px solid var(--aqua); background: rgba(255,255,255,0.04); line-height: 1.45; }
 .year-goals-card footer { margin-top: 10px; text-align: right; }
 
@@ -47,8 +54,22 @@ button.year-goal-tick:not(:disabled):hover { border-color: var(--aqua); }
 .year-goals-brief { margin: 4px 0 16px; padding: 12px 14px; border-radius: 14px; background: rgba(32,227,195,0.09); }
 .year-goals-brief strong { display: block; margin-bottom: 4px; color: var(--aqua); font: 800 0.62rem var(--mono); letter-spacing: 0.1em; text-transform: uppercase; }
 .year-goals-brief p { margin: 0; color: var(--text, #f2f6f7); }
-.year-goals-brief .year-goals-example { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.1); color: var(--muted); font-style: italic; }
-.year-goals-example span { display: block; margin-bottom: 2px; font: 800 0.58rem var(--mono); font-style: normal; letter-spacing: 0.1em; text-transform: uppercase; }
+.year-goals-brief .year-goals-example { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.1); color: var(--muted); }
+.year-goals-example span { display: block; margin-bottom: 3px; font: 800 0.58rem var(--mono); letter-spacing: 0.1em; text-transform: uppercase; }
+.year-goals-example em { display: block; padding: 2px 0 2px 12px; border-left: 2px solid rgba(32,227,195,0.5); line-height: 1.4; }
+.year-goals-example em + em { margin-top: 5px; }
+.year-goals-towards { margin: 0 0 14px; padding: 10px 12px; border: 1px dashed rgba(255,255,255,0.18); border-radius: 12px; }
+.year-goals-towards span { display: block; margin-bottom: 3px; color: var(--muted); font: 800 0.58rem var(--mono); letter-spacing: 0.1em; text-transform: uppercase; }
+.year-goals-towards strong { display: block; line-height: 1.35; overflow-wrap: anywhere; }
+.year-goals-towards strong + strong { margin-top: 3px; }
+.year-goals-entry + .year-goals-entry { margin-top: 6px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.07); }
+.year-goals-entry-row { display: flex; align-items: center; gap: 8px; }
+.year-goals-entry-row input { flex: 1 1 auto; min-width: 0; }
+.year-goals-remove { flex: 0 0 auto; display: grid; width: 38px; height: 38px; min-height: 0; place-items: center; padding: 0; border: 1px solid rgba(255,255,255,0.14); border-radius: 10px; background: transparent; color: var(--muted); }
+.year-goals-add { margin: 2px 0 4px; }
+.year-goals-later { display: block; margin: 12px auto 0; }
+.year-goals-wizard.is-forced h2 { margin-right: 0; }
+.year-goals-wizard.is-forced .year-goals-dots { margin-right: 0; }
 .year-goals-label { margin-bottom: 8px !important; color: var(--text, #f2f6f7) !important; font-weight: 700; }
 .year-goals-wizard .field { margin: 0 0 12px; }
 .year-goals-wizard input { width: 100%; }
@@ -87,3 +108,18 @@ button.year-goal-tick:not(:disabled):hover { border-color: var(--aqua); }
 .year-goal-tag.is-complete { background: var(--aqua); color: #031012; }
 html[data-theme="light"] .year-goals-card, html[data-theme="light"] .year-goals-wizard, html[data-theme="light"] .year-goals-confirm, html[data-theme="light"] .year-goals-celebrate-card { background: #fff; }
 html[data-theme="light"] .year-goal-tick { border-color: rgba(0,0,0,0.3); }
+
+/* Coach: every rider's goals in one place (Riders tab) */
+.year-goals-team > details > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; }
+.year-goals-team > details > summary::-webkit-details-marker { display: none; }
+.year-goals-team-toggle::before { content: "View all"; display: inline-flex; align-items: center; min-height: 32px; padding: 5px 14px; border: 1px solid rgba(32,227,195,0.4); border-radius: 999px; color: var(--aqua); font: 800 0.62rem var(--mono); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.year-goals-team > details[open] .year-goals-team-toggle::before { content: "Hide"; }
+.year-goals-team-missing { margin: 14px 0 0; color: var(--muted); line-height: 1.5; }
+.year-goals-team-missing strong { color: var(--text, #f2f6f7); }
+.year-goals-team-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin-top: 14px; align-items: start; }
+.year-goals-team-rider { padding: 10px 12px; border: 1px solid rgba(255,255,255,0.09); border-radius: 14px; background: rgba(255,255,255,0.03); }
+.year-goals-team-rider > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
+.year-goals-team-rider > summary strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.year-goals-team-rider .year-goal-row { grid-template-columns: 30px minmax(0, 1fr) auto; }
+.year-goals-team-rider .year-goal-tick { width: 26px; height: 26px; }
+.year-goals-team-rider > button { margin-top: 12px; }

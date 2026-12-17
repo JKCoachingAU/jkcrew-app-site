@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.229";
+const RELEASE_VERSION = "2.14.230";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -328,10 +328,11 @@ async function renderRiderRecoveryHome() {
   state.recoveryMount?.destroy();
   state.recoveryMount = null;
   const host = document.querySelector("#view");
-  host.innerHTML = '<section id="rider-recovery-home" data-recovery-scope aria-label="Your recovery"></section>';
+  host.innerHTML = '<div data-year-goals-home></div><section id="rider-recovery-home" data-recovery-scope aria-label="Your recovery"></section>';
   const element = host.querySelector("#rider-recovery-home");
   element.dataset.recoveryEpisode = state.riderAccess?.recovery_episode_id || "";
   const isCurrent = () => state.user?.id === userId && state.sessionSetupVersion === setupVersion && riderRecoveryActive() && element.isConnected;
+  window.JKCYearGoals?.mountRider({ element: host.querySelector("[data-year-goals-home]"), client, userId, coachName: typeof coachName === "function" ? coachName() : "your coach", isCurrent, notify: typeof notify === "function" ? notify : undefined });
   if (!window.JKCRecovery) throw new Error("Recovery could not load. Please retry.");
   const mounted = await window.JKCRecovery.mountAthlete({
     element, client, userId, athleteId: userId, displayName: state.profile.display_name, isCurrent,
@@ -8724,7 +8725,7 @@ async function renderAthleteHome() {
   view.querySelector("[data-open-shred-zone]")?.addEventListener("click", () => { if (isCurrent()) navigate("shredZone"); });
   view.querySelector("#open-home-run-builder")?.addEventListener("click", (event) => { if (isCurrent()) openRunBuilder(event); });
   bindCoaching();
-  window.JKCYearGoals?.mountRider({ element: view.querySelector("[data-year-goals-home]"), client, userId: viewerId, coachName: typeof coachName === "function" ? coachName() : "your coach", isCurrent, notify });
+  const yearGoalsMount = window.JKCYearGoals?.mountRider({ element: view.querySelector("[data-year-goals-home]"), client, userId: viewerId, coachName: typeof coachName === "function" ? coachName() : "your coach", isCurrent, notify, waitForSession: true });
   void loadAthleteUciHome(view, { ...state.profile }, isCurrent);
   const backgroundDelay = 400 + Math.floor(Math.random() * 400);
   window.setTimeout(() => {
@@ -8774,6 +8775,7 @@ async function renderAthleteHome() {
     state.trickStartedAt = activeSession ? new Date(activeSession.started_at).getTime() : null;
     const sessionCard = view.querySelector("#athlete-home-active-session");
     const timerRunning = activeSession && activeSession.daily_completed_seconds == null;
+    yearGoalsMount?.sessionKnown(Boolean(timerRunning));
     const timerShortcut = timerRunning
       ? '<button class="secondary-btn compact-btn" type="button" data-open-home-daily-timer>Open Daily timer</button>'
       : "";
@@ -17246,6 +17248,7 @@ async function renderCrew() {
     <section class="coach-dashboard-top">${statCard("Total students", roster.length, "", "Assigned to your crew", "compact-stat-card")}${coachLiveActivityHtml(liveActivity)}</section>
     ${available.length ? `<section class="panel new-riders-panel"><div class="panel-head"><div><div class="panel-title">New riders to add (${available.length})</div><div class="panel-meta">They joined your team with an invite. Add them, then drag them into a group.</div></div></div>
       <div class="new-riders-names">${available.slice(0, 12).map((athlete) => `<span>${escapeHtml(athlete.display_name)}</span>`).join("")}${available.length > 12 ? `<span>+${available.length - 12} more</span>` : ""}</div></section>` : ""}
+    <div data-year-goals-team></div>
     <section class="groups-grid">${groupsHtml}<button class="group-add-tile" type="button" data-add-group aria-label="Add a training group"><span aria-hidden="true">+</span>Add group</button></section>
     <section class="panel"><div class="panel-head"><div class="panel-title">Add an athlete</div><div class="panel-meta">They need an account first</div></div>
       ${available.length ? `<form id="add-athlete-form" class="trick-form"><div class="field"><label for="athlete-id">Available athletes</label><select id="athlete-id" name="athleteId">${options}</select></div><button class="primary-btn" type="submit">Add to crew</button></form>` : `<div class="empty">Every available athlete is already linked.</div>`}
@@ -17295,7 +17298,7 @@ async function renderCrew() {
     state.selectedAthleteId = button.dataset.openRecovery;
     navigate("recovery");
   }));
-  void window.JKCYearGoals?.decorateRoster({ root: document.querySelector("#view"), client });
+  window.JKCYearGoals?.mountTeam({ element: document.querySelector("[data-year-goals-team]"), root: document.querySelector("#view"), client, onOpenRider: (athleteId) => { state.selectedAthleteId = athleteId; navigate("student"); } });
 }
 
 async function addAthleteToGroup(athleteId, groupName) {

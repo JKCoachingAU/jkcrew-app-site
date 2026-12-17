@@ -87,6 +87,7 @@ const fixture = `
   const commandLeaderboardPreviewHtml=rows=>'<button data-view="board">Verified leaderboard '+rows[0].weekly_points+'</button>';
   const mountLa28Countdown=(element,current)=>{element.textContent='LA28 countdown';return{destroy(){}}};
   const loadCommandUciLeaderboard=async()=>{};
+  const teamMarkHtml=()=>'',teamLabel=()=>'JKCREW',coachName=()=>'Coach JK';
   const cacheClear=()=>{},notify=message=>events.push(message),messageFrom=error=>error.message,setButtonBusy=()=>()=>{},refreshCommandParkKings=async()=>{};
   const saveCoachCalendarEvent=()=>{},sendCoachBroadcast=event=>event.preventDefault(),saveWeeklyNotificationSettings=()=>{},generateWeeklyNotificationPreviews=()=>{};
   const dismissCoachTask=()=>{},acceptTrickRequest=()=>{},declineTrickRequest=()=>{},setCoachProposalEditMode=()=>{},reviewRiderSheetProposal=()=>{},updateCoachProposalCounts=()=>{},renderCommandParkKingSelection=()=>{};
