@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.225";
+const RELEASE_VERSION = "2.14.226";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -133,7 +133,7 @@ const state = {
   boardUciSearch: "",
   boardUciLimit: 50,
   leaderboardFallbackNotified: false,
-  videoReviewStatus: "all",
+  videoReviewStatus: "new",
   videoReviewRider: "all",
   videoReviewSearch: "",
   videoReviewSearchTimer: null,
@@ -19731,7 +19731,11 @@ async function replyToHelpRequest(event) {
   const selectedFile = form.get("video");
   const file = selectCoachReplyVideoFile(selectedFile, recordedReply);
   const usesRecordedReply = Boolean(recordedReply && file === recordedReply.file);
-  const comment = String(form.get("comment") || "").trim();
+  const noteFrom = (draft) => {
+    const subject = String(draft.get("subject") || "").trim(), note = String(draft.get("comment") || "").trim();
+    return subject && note ? `${subject} — ${note}` : subject || note;
+  };
+  const comment = noteFrom(form);
   if (!comment && !file?.size) return notify("Add a written reply, video reply, or both.", "error");
   if (file?.size && !supportedHelpVideoFile(file)) return notify("Choose an MP4, MOV, M4V, WebM or phone video file.", "error");
   if (file?.size > COACH_VIDEO_MAX_BYTES) return notify("Choose a video reply under 50MB.", "error");
@@ -19793,7 +19797,7 @@ async function replyToHelpRequest(event) {
     if (submission.upload?.path) releaseVideoReviewMedia(requestId);
     const currentDraft = new FormData(formElement);
     const currentFile = selectCoachReplyVideoFile(currentDraft.get("video"), state.videoReviewRecordedReplies.get(requestId));
-    keepNewDraft = submission.signature !== helpUploadDraftSignature(currentFile, String(currentDraft.get("comment") || "").trim());
+    keepNewDraft = submission.signature !== helpUploadDraftSignature(currentFile, noteFrom(currentDraft));
     if (keepNewDraft) {
       notify("Your previous feedback was sent. Your new edits are still here; send them when ready.");
       return;
@@ -19804,7 +19808,10 @@ async function replyToHelpRequest(event) {
       if (staleReplyError) console.warn("Could not remove the previous coach video reply.", staleReplyError);
     }
     notify(usesRecordedReply ? "Recorded review saved and sent to the rider." : "Coach feedback sent to the rider.");
-    if (state.view === originatingView && originatingView === "videoReviews") await renderVideoReviews();
+    if (state.view === originatingView && originatingView === "videoReviews") {
+      if (state.videoReviewActiveRequestId === requestId) state.videoReviewActiveRequestId = "";
+      await renderVideoReviews();
+    }
     else if (state.view === originatingView && originatingView === "student") await renderStudentProfile();
   } catch (error) {
     if (submission?.upload?.path && !committed && (!submission.writeAttempted || writeRejected)) {
@@ -19869,7 +19876,7 @@ function coachReviewQueueItemHtml(request) {
     <i class="coach-review-queue-rail" aria-hidden="true"></i>
     ${avatarHtml(athlete)}
     <span><strong>${escapeHtml(athlete.display_name)}</strong><small>${escapeHtml(request.question || "Video review")}</small><em>${dateLabel(request.created_at)} · ${videoSizeLabel(request.video_size_bytes)}</em></span>
-    <b class="coach-review-status status-${escapeHtml(status)}">${escapeHtml(status === "open" ? "New" : status)}</b>
+    <b class="coach-review-status status-${escapeHtml(status)}">${state.videoReviewRecordedReplies?.has(request.id) ? "Unsent recording" : escapeHtml(status === "open" ? "New" : status)}</b>
   </button>`;
 }
 
@@ -19903,8 +19910,10 @@ function coachReviewWorkspaceHtml(request) {
         <label class="secondary-btn compact-btn coach-review-reference-upload"><span data-review-reference-upload-label>${comparison ? "Replace clip" : "+ Add second clip"}</span><input id="coach-review-reference-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,video/*" aria-label="Choose second video clip"></label>
         <button class="secondary-btn compact-btn coach-review-reference-remove" type="button" data-review-reference-remove aria-label="Remove reference clip" ${comparison ? "" : "hidden"}>Remove</button>
         <button class="secondary-btn compact-btn" type="button" data-review-fullscreen aria-expanded="false" aria-controls="coach-review-player">Expand</button>
+        <button class="secondary-btn compact-btn coach-review-reply-open" type="button" data-review-open-sheet hidden>${recordedReply ? "Send ›" : "Reply ›"}</button>
       </div>
     </header>
+    <p class="coach-review-studio-caption"><strong>${escapeHtml(athlete.display_name)}</strong> ${escapeHtml(request.question || "Please review this attempt.")}</p>
     <div class="coach-review-views ${comparison ? "has-reference" : ""}" id="coach-review-views">
       <div class="coach-review-stage" id="coach-review-stage">
         <video id="coach-review-video" src="${escapeHtml(riderVideoUrl)}" crossorigin="anonymous" playsinline preload="auto" aria-label="Rider clip"></video>
@@ -19966,6 +19975,7 @@ function coachReviewWorkspaceHtml(request) {
     ${recorderPanel}` : `<div class="coach-review-load-stage">
       <strong>Load ${escapeHtml(athleteFirstName)}’s clip</strong>
       <button class="primary-btn" type="button" data-load-help-video="${request.id}" data-coach-analysis="1">Open review player</button>
+      <button class="secondary-btn compact-btn coach-review-studio-back" type="button" data-review-studio-close>← Back to clips</button>
     </div>`;
   const savedReply = hasSavedReply ? `<div class="coach-review-saved-reply"><strong>Feedback already sent</strong>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : ""}${coachVideoUrl ? `<video class="help-video" src="${escapeHtml(coachVideoUrl)}" controls playsinline preload="metadata"></video>` : ""}</div>` : "";
   return `<section class="coach-review-workspace" aria-label="Rider video analysis workspace">
@@ -19980,9 +19990,12 @@ function coachReviewWorkspaceHtml(request) {
         <div class="coach-review-editor-footer"><span>Private · only you and ${escapeHtml(athleteFirstName)}</span><div class="video-actions">${originalRiderVideoUrl ? `<a class="secondary-btn compact-btn" href="${escapeHtml(originalRiderVideoUrl)}" target="_blank" rel="noopener">Original</a>` : ""}<button class="secondary-btn compact-btn" type="button" data-save-help-video="${request.id}" data-save-name="${escapeHtml(saveName)}">Download</button></div></div>
       </div>
       <aside class="coach-review-feedback">
+        <button class="coach-review-sheet-close" type="button" data-review-close-sheet aria-label="Back to the video">✕</button>
         <h3>Feedback for ${escapeHtml(athleteFirstName)}</h3>
+        ${recordedReply ? `<div class="coach-review-sheet-recording"><video src="${escapeHtml(recordedReply.url)}" controls playsinline preload="metadata"></video><div><strong>Your recorded review</strong><small>${videoReviewTimeLabel(recordedReply.durationSeconds)} · ${videoSizeLabel(recordedReply.file?.size)}</small><span><button class="secondary-btn compact-btn" type="button" data-review-sheet-rerecord>Record again</button><button class="secondary-btn compact-btn" type="button" data-review-sheet-remove="${request.id}">Delete</button></span></div></div>` : ""}
         ${savedReply}
         <form class="reply-form" data-help-reply="${request.id}">
+          <div class="field coach-review-subject-field"><label for="central-subject-${request.id}">Subject</label><input id="central-subject-${request.id}" name="subject" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Barspin timing"></div>
           <div class="field"><label for="central-reply-${request.id}">Your coaching note</label><textarea id="central-reply-${request.id}" name="comment" placeholder="Try this next run: eyes through the turn, then drive the outside shoulder...">${escapeHtml(request.coach_comment || "")}</textarea></div>
           <details class="coach-review-alt-reply"><summary>${recordedReply ? "Replace recorded review" : "Attach a separate reply video"}</summary><div class="field"><label for="central-reply-video-${request.id}">Video file</label><input id="central-reply-video-${request.id}" name="video" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,video/*"><small>${recordedReply ? "Your studio recording is ready. A file selected here will replace it." : "Optional · up to 50 MB."}</small></div></details>
           <button class="primary-btn wide coach-review-send" type="submit">${recordedReply ? `Send review to ${escapeHtml(athleteFirstName)} →` : `Send feedback to ${escapeHtml(athleteFirstName)} →`}</button>
@@ -20310,7 +20323,7 @@ function resetVideoReviewPrivateState() {
   state.videoReviewDrawings.clear();
   state.runVideoReviewReturn = null;
   state.videoReviewActiveRequestId = "";
-  state.videoReviewStatus = "all";
+  state.videoReviewStatus = "new";
   state.videoReviewRider = "all";
   state.videoReviewSearch = "";
   state.videoReviewSearchTimer = null;
@@ -20959,6 +20972,7 @@ function bindCoachVideoReviewEditor() {
   }));
   expand?.addEventListener("click", async () => {
     if (!player || state.videoReviewRecording || state.videoReviewRecordingStarting) return;
+    if (player.dataset.studio === "1") return closeCoachReviewStudio();
     if (fullscreen() === player) {
       const exit = document.exitFullscreen || document.webkitExitFullscreen;
       await exit?.call(document);
@@ -20982,7 +20996,7 @@ function bindCoachVideoReviewEditor() {
     updateExpand();
   });
   player?.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || !player.classList.contains("is-expanded")) return;
+    if (event.key !== "Escape" || !player.classList.contains("is-expanded") || player.dataset.studio === "1") return;
     event.preventDefault();
     player.classList.remove("is-expanded");
     updateExpand();
@@ -21151,26 +21165,22 @@ async function renderVideoReviews() {
     return statusMatch && riderMatch && (!search || haystack.includes(search));
   });
   const newCount = requests.filter((request) => !["replied", "reviewed"].includes(request.status || "new")).length;
-  if (!filtered.some((request) => request.id === state.videoReviewActiveRequestId)) {
-    state.videoReviewActiveRequestId = (filtered.find((request) => !["replied", "reviewed"].includes(request.status || "open")) || filtered[0])?.id || "";
-  }
+  // The page is the list of clips. A clip only opens (as the full-screen studio) when the coach taps it.
+  if (!requests.some((request) => request.id === state.videoReviewActiveRequestId)) state.videoReviewActiveRequestId = "";
   if (previousActiveRequestId && previousActiveRequestId !== state.videoReviewActiveRequestId) releaseVideoReviewMedia(previousActiveRequestId);
-  const activeRequest = filtered.find((request) => request.id === state.videoReviewActiveRequestId) || null;
+  const activeRequest = requests.find((request) => request.id === state.videoReviewActiveRequestId) || null;
   const runReturn = state.runVideoReviewReturn;
   const canReturnToRun = runReturn && state.runBuilder === runReturn.builder;
-  const activeReviewHtml = activeRequest
-    ? coachReviewWorkspaceHtml(activeRequest)
-    : `<div class="empty compact-empty">No videos match those filters.</div>`;
+  const activeReviewHtml = activeRequest ? coachReviewWorkspaceHtml(activeRequest) : "";
   document.querySelector("#view").innerHTML = `
     <header class="video-review-hero">
       <div><h1>Video <span>analysis</span></h1><p>${newCount} ${newCount === 1 ? "clip needs" : "clips need"} a reply</p></div>
       <div class="video-review-header-actions">
         ${canReturnToRun ? '<button class="secondary-btn compact-btn" type="button" data-review-return-run>← Back to run</button>' : ""}
-        <a class="secondary-btn compact-btn video-review-queue-link" href="#video-review-queue">Choose clip</a>
       </div>
     </header>
-    <section class="coach-review-console">
-      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>Incoming clips</span><strong>Choose a rider</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}<div class="coach-review-queue-list">${filtered.length ? filtered.map(coachReviewQueueItemHtml).join("") : `<div class="empty compact-empty">Nothing waiting.</div>`}</div></aside>
+    <section class="coach-review-console ${activeRequest ? "has-active" : "list-only"}">
+      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>${state.videoReviewStatus === "new" ? "Waiting on you" : "Clips"}</span><strong>Tap a clip to review</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}<div class="coach-review-queue-list">${filtered.length ? filtered.map(coachReviewQueueItemHtml).join("") : `<div class="empty compact-empty">${state.videoReviewStatus === "new" ? "All caught up. Nothing is waiting on a reply." : "No videos match those filters."}</div>`}</div></aside>
       <div class="coach-review-active">${activeReviewHtml}</div>
     </section>`;
   document.querySelector("[data-review-return-run]")?.addEventListener("click", async () => {
@@ -21210,14 +21220,12 @@ async function renderVideoReviews() {
     const userId = state.user?.id;
     disableStaleCoachReviewRecordButton();
     state.videoReviewActiveRequestId = requestId;
+    state.videoReviewAutoLoadId = "";
     if (previousRequestId && previousRequestId !== requestId) releaseVideoReviewMedia(previousRequestId);
     state.videoReviewDrawEnabled = false;
     state.videoReviewDraftDrawing = null;
+    button.classList.add("is-opening");
     await renderVideoReviews();
-    if (state.view === "videoReviews" && state.user?.id === userId && state.videoReviewActiveRequestId === requestId
-        && window.matchMedia("(max-width: 780px)").matches) {
-      document.querySelector(".coach-review-active")?.scrollIntoView({ block: "start" });
-    }
   }));
   document.querySelectorAll("[data-open-student]").forEach((button) => button.addEventListener("click", () => {
     state.selectedAthleteId = button.dataset.openStudent;
@@ -21227,7 +21235,53 @@ async function renderVideoReviews() {
   document.querySelectorAll("[data-load-help-video]").forEach((button) => button.addEventListener("click", loadHelpVideo));
   document.querySelectorAll("[data-save-help-video]").forEach((button) => button.addEventListener("click", saveHelpVideo));
   document.querySelectorAll("[data-mark-help-reviewed]").forEach((button) => button.addEventListener("click", markHelpReviewed));
-  if (activeRequest) bindCoachVideoReviewEditor();
+  if (activeRequest) {
+    bindCoachVideoReviewEditor();
+    openCoachReviewStudio(activeRequest.id);
+  }
+}
+
+// Full-screen review studio: the clip fills the screen, and the reply form slides up as a sheet.
+function openCoachReviewStudio(requestId) {
+  const workspace = document.querySelector(".coach-review-workspace");
+  if (!workspace) return;
+  document.querySelectorAll("[data-review-studio-close]").forEach((button) => button.addEventListener("click", closeCoachReviewStudio));
+  const player = document.querySelector("#coach-review-player");
+  if (!player) {
+    const load = document.querySelector(".coach-review-load-stage [data-load-help-video]");
+    if (load && state.videoReviewAutoLoadId !== requestId) { state.videoReviewAutoLoadId = requestId; load.click(); }
+    return;
+  }
+  player.dataset.studio = "1";
+  player.classList.add("is-expanded");
+  state.videoReviewFullscreenHandler?.();
+  const busy = () => Boolean(state.videoReviewRecording || state.videoReviewRecordingStarting);
+  const setSheet = (open) => { if (open) pauseCoachReviewVideos(); workspace.classList.toggle("sheet-open", open); };
+  const opener = document.querySelector("[data-review-open-sheet]");
+  if (opener) { opener.hidden = false; opener.addEventListener("click", () => { if (!busy()) setSheet(true); }); }
+  document.querySelectorAll("[data-review-close-sheet]").forEach((button) => button.addEventListener("click", () => setSheet(false)));
+  document.querySelector("[data-review-sheet-rerecord]")?.addEventListener("click", () => {
+    setSheet(false);
+    document.querySelector("[data-review-record-toggle]")?.click();
+  });
+  document.querySelector("[data-review-sheet-remove]")?.addEventListener("click", async (event) => {
+    clearCoachRecordedReply(event.currentTarget.dataset.reviewSheetRemove);
+    notify("Recorded review removed.");
+    await renderVideoReviews();
+  });
+  // A finished recording goes straight to the send sheet.
+  if (state.videoReviewRecordedReplies.has(requestId)) setSheet(true);
+}
+
+async function closeCoachReviewStudio() {
+  if (state.videoReviewRecording || state.videoReviewRecordingStarting) return notify("Stop the recording first.", "error");
+  const requestId = state.videoReviewActiveRequestId;
+  state.videoReviewActiveRequestId = "";
+  state.videoReviewAutoLoadId = "";
+  state.videoReviewDrawEnabled = false;
+  state.videoReviewDraftDrawing = null;
+  if (requestId && !state.videoReviewRecordedReplies.has(requestId)) releaseVideoReviewMedia(requestId);
+  await renderVideoReviews();
 }
 
 async function fetchHelpVideoMedia(requestId) {
@@ -21349,6 +21403,7 @@ async function markHelpReviewed(event) {
   }
   invalidateHelpRequestData();
   notify("Video marked reviewed.");
+  if (state.videoReviewActiveRequestId === button.dataset.markHelpReviewed) state.videoReviewActiveRequestId = "";
   await renderVideoReviews();
 }
 
