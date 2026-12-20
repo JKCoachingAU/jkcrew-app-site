@@ -23,7 +23,7 @@ const entries = [
     const url = new URL(request.url, 'http://localhost');
     if (url.pathname === '/') {
       response.writeHead(200, { 'content-type': 'text/html' });
-      return response.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/shred-zone.css"><link rel="stylesheet" href="/trick-tracker.css"><style>body{margin:0;background:#071016}#app{display:block!important}#view{width:100%;max-width:1100px;margin:auto;padding:16px;box-sizing:border-box}</style></head><body><div id="app"><main id="view"></main></div><script src="/trick-tracker.js"></script></body></html>');
+      return response.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/shred-zone.css"><link rel="stylesheet" href="/trick-tracker.css"><style>body{margin:0;background:#071016}#app{display:block!important}#view{width:100%;max-width:1100px;margin:auto;padding:16px;box-sizing:border-box}</style></head><body><div id="app"><header class="topbar" style="height:64px">JKCREW</header><div class="content" style="padding:0"><main id="view"></main></div></div><script src="/trick-tracker.js"></script></body></html>');
     }
     const file = path.join(root, path.normalize(url.pathname));
     if (!file.startsWith(root) || !fs.existsSync(file) || !types[path.extname(file)]) { response.writeHead(404); return response.end(); }
@@ -59,10 +59,20 @@ const entries = [
     await page.fill('[data-tt-search]', 'decade');
     eq(await page.locator('.tt-trick .tt-name').evaluateAll(items => items.map(item => item.firstChild.textContent)), ['360 DECADE', 'DECADE'], 'Search narrows the level');
     ok(await page.locator('[data-tt-search]').evaluate(field => field === document.activeElement), 'Search keeps focus while typing');
+    await page.fill('[data-tt-search]', '');
+    await page.evaluate(() => window.scrollTo(0, 900));
+    const before = await page.evaluate(() => window.scrollY);
+    ok(before > 300, 'Level list is long enough to scroll on a phone');
+    await page.evaluate(() => { const rows = [...document.querySelectorAll('.tt-trick > button')]; rows.find(row => { const box = row.getBoundingClientRect(); return box.top > 200 && box.bottom < 700; }).click(); });
+    eq(await page.locator('.tt-slots').count(), 1, 'Tapping a trick part-way down opens it');
+    ok(Math.abs(await page.evaluate(() => window.scrollY) - before) < 4, 'Tapping a trick does not throw the page back to the top');
+    eq(await page.evaluate(() => { const tab = document.querySelector('.tt-tab[aria-selected="true"]'), box = tab.getBoundingClientRect(); const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return [box.top >= 64, hit === tab]; }), [true, true], 'Level tabs stay below the app top bar and can be tapped after scrolling');
     await page.click('[data-tt-view="build"]');
     await page.click('[data-tt-rotation="360"]');
     for (const move of ['BAR', 'TUCK', 'BAR']) await page.click(`[data-tt-move="${move}"]`);
     eq(await page.locator('.tt-result > strong').textContent(), '360 BAR TUCK BAR', 'Builder names the trick');
+    eq(await page.locator('.tt-step .tt-mini b').allTextContents(), ['360 BAR TUCK BAR', '360 BAR TUCK BAR'], 'Each step repeats the trick beside its buttons');
+    eq(await page.locator('[data-tt-move="BAR"]').evaluate(button => [button.getAttribute('aria-pressed'), button.querySelector('i').textContent]), ['true', '1 + 3'], 'Picked moves show as picked, with their order');
     eq(await page.locator('.tt-also').textContent(), 'Also called: TRUCK TUCK BAR', 'Builder gives the nickname');
     ok((await page.locator('.tt-result p').textContent()).includes('Elite') && (await page.locator('.tt-result p').textContent()).includes('Landed.'), 'Builder finds it on the list and knows it is landed');
     ok(await page.locator('[data-tt-move="WHIP"]').isDisabled(), 'Three moves at most');

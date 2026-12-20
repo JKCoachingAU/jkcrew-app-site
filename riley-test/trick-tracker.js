@@ -142,6 +142,11 @@
     }
     const page = root.querySelector('.trick-tracker-page');
     if (!page || !page.querySelector('.tt-loading')) return; // navigated away while loading
+    // The app's top bar stays stuck to the top of the screen. Park the level tabs
+    // just under it, or they slide behind it and can't be tapped once you scroll.
+    const topBar = document.querySelector('.topbar');
+    const barHeight = topBar && ['sticky', 'fixed'].includes(getComputedStyle(topBar).position) ? Math.round(topBar.getBoundingClientRect().height) : 0;
+    page.style.setProperty('--tt-top', `${barHeight}px`);
     const landed = landedFrom(options.entries, data);
     const isDone = trick => landed.has(trick.n);
     const state = { view: 'fundamentals', top: 'ALL', query: '', open: '', rotation: 'none', moves: [] };
@@ -156,7 +161,10 @@
       const tabs = LEVELS.map(level => `<button class="tt-tab" type="button" role="tab" data-tt-view="${level.id}" aria-selected="${state.view === level.id}">${level.name}</button>`).join('')
         + `<button class="tt-tab tt-tab--build" type="button" role="tab" data-tt-view="build" aria-selected="${state.view === 'build'}">Build a trick</button>`;
       body.innerHTML = `<div class="tt-summary"><strong>${total}</strong><span>of ${data.tricks.length} tricks landed${options.riderName ? ` by ${esc(options.riderName)}` : ''}</span></div><div class="tt-tabs" role="tablist" aria-label="Levels">${tabs}</div>${state.view === 'build' ? buildHtml() : levelHtml()}`;
-      body.querySelector('.tt-tab[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+      // Centre the chosen tab by moving the tab strip only. scrollIntoView also
+      // moves the page, which threw riders back to the top on every tap.
+      const strip = body.querySelector('.tt-tabs'), chosen = body.querySelector('.tt-tab[aria-selected="true"]');
+      if (strip && chosen) strip.scrollLeft = chosen.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2;
     }
     function levelHtml() {
       const index = LEVELS.findIndex(level => level.id === state.view), level = LEVELS[index];
@@ -221,12 +229,15 @@
       let status = '';
       if (hit) { const level = LEVELS.find(entry => entry.key === hit.lv); status = `On the trick list: <b>${level.name}</b>, listed as “${esc(hit.n)}”. ${isDone(hit) ? 'Landed.' : 'Not landed yet.'} <button class="tt-link" type="button" data-tt-jump="${esc(hit.n)}" data-tt-level="${level.id}">Show it</button>`; }
       else if (name) status = 'Not on the trick list yet.';
+      // The result card can be off screen on a phone, so each step repeats the name beside its buttons.
+      const mini = `<div class="tt-mini" aria-hidden="true">Your trick: <b>${name ? esc(name) : 'nothing picked yet'}</b></div>`;
+      const order = move => state.moves.map((picked, index) => picked === move ? index + 1 : 0).filter(Boolean).join(' + ');
       return `<div class="tt-level"><div class="eyebrow">Trick builder</div><h2>Build a <span>trick</span></h2><p>Every trick is one rotation, then the moves you do during it, in order.</p></div>
         <div class="tt-result" aria-live="polite"><small>Your trick</small><strong>${name ? esc(name) : 'Pick a rotation or a move'}</strong>${also ? `<span class="tt-also">Also called: ${esc(also)}</span>` : ''}
           <div class="tt-sequence">${state.rotation !== 'none' ? `<span class="tt-pill tt-pill--rotation">${esc(rotation[1])}</span>` : ''}${state.moves.map((move, index) => `<button class="tt-pill" type="button" data-tt-remove="${index}" aria-label="Remove ${esc(move)}">${index + 1}. ${esc(move)} ✕</button>`).join('')}</div>
           ${status ? `<p>${status}</p>` : ''}${name ? `<button class="tt-clear" type="button" data-tt-clear>Clear</button>` : ''}</div>
-        <div class="tt-step"><h3><b>1</b>Rotation</h3><p>What you and the bike do as a whole.</p>${ROTATIONS.map(([title, list]) => `<div class="tt-sub">${title}</div><div class="tt-options">${list.map(option => `<button class="tt-option" type="button" data-tt-rotation="${option[0]}" aria-pressed="${state.rotation === option[0]}">${option[1]}</button>`).join('')}</div>`).join('')}</div>
-        <div class="tt-step"><h3><b>2</b>Moves</h3><p>Tap up to three, in the order you do them. Tap the same one twice for a double.</p>${MOVES.map(([title, list]) => `<div class="tt-sub">${title}</div><div class="tt-options">${list.map(move => `<button class="tt-option" type="button" data-tt-move="${move}" ${state.moves.length >= 3 ? 'disabled' : ''}>${move[0] + move.slice(1).toLowerCase()}</button>`).join('')}</div>`).join('')}</div>
+        <div class="tt-step"><h3><b>1</b>Rotation</h3><p>What you and the bike do as a whole.</p>${mini}${ROTATIONS.map(([title, list]) => `<div class="tt-sub">${title}</div><div class="tt-options">${list.map(option => `<button class="tt-option" type="button" data-tt-rotation="${option[0]}" aria-pressed="${state.rotation === option[0]}">${option[1]}</button>`).join('')}</div>`).join('')}</div>
+        <div class="tt-step"><h3><b>2</b>Moves</h3><p>Tap up to three, in the order you do them. Tap the same one twice for a double.</p>${mini}${MOVES.map(([title, list]) => `<div class="tt-sub">${title}</div><div class="tt-options">${list.map(move => `<button class="tt-option" type="button" data-tt-move="${move}" aria-pressed="${state.moves.includes(move)}" ${state.moves.length >= 3 ? 'disabled' : ''}>${move[0] + move.slice(1).toLowerCase()}${state.moves.includes(move) ? `<i>${order(move)}</i>` : ''}</button>`).join('')}</div>`).join('')}${state.moves.length ? `<button class="tt-undo" type="button" data-tt-remove="${state.moves.length - 1}">Undo last move</button>` : ''}</div>
         <div class="tt-step"><h3><b>3</b>Nicknames</h3><p>Shorthand for common pieces. Not new tricks.</p><dl class="tt-nicknames">${NICKNAMES.map(([term, meaning]) => `<div><dt>${term}</dt><dd>${meaning}</dd></div>`).join('')}</dl></div>`;
     }
     body.addEventListener('click', event => {
