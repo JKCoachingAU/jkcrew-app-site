@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.234";
+const RELEASE_VERSION = "2.14.235";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -594,18 +594,18 @@ function coachPrimaryView(view = "") {
   if (view === "teams") return "teams";
   if (["crew", "student", "studentPreview", "parentPreview", "recovery"].includes(view)) return "crew";
   if (["coachTools", "sessionTracker", "planner", "videoReviews", "tricktionary", "contests", "uciSchedule", "uciTracker", "pastEvents"].includes(view)) return "coachTools";
-  if (["more", "bikeGarage", "shredZone", "jkcYard", "adminRecords", "parents", "board", "profile", "publicProfile"].includes(view)) return "more";
+  if (["more", "bikeGarage", "shredZone", "jkcYard", "trickTracker", "adminRecords", "parents", "board", "profile", "publicProfile"].includes(view)) return "more";
   return "command";
 }
 
 function parentPrimaryView(view = "") {
   if (view === "uciSchedule") return "uciTracker";
-  if (["profile", "tricktionary", "bikeGarage", "shredZone", "jkcYard"].includes(view)) return "parentMore";
+  if (["profile", "tricktionary", "bikeGarage", "shredZone", "jkcYard", "trickTracker"].includes(view)) return "parentMore";
   return view;
 }
 
 function athletePrimaryView(view = "") {
-  if (["bikeGarage", "shredZone", "jkcYard"].includes(view)) return "home";
+  if (["bikeGarage", "shredZone", "jkcYard", "trickTracker"].includes(view)) return "home";
   if (["uciSchedule", "uciTracker"].includes(view)) return "uciTracker";
   return view === "coaching" ? "home" : view;
 }
@@ -3335,7 +3335,7 @@ async function navigate(view, options = {}) {
     clearInterval(state.sessionViewerClock);
     state.sessionViewerClock = null;
   }
-  if (previousView === "shredZone" && ["bikeGarage", "tricktionary", "jkcYard"].includes(view)) state.shredZoneReturn = view;
+  if (previousView === "shredZone" && ["bikeGarage", "tricktionary", "jkcYard", "trickTracker"].includes(view)) state.shredZoneReturn = view;
   else if (view !== previousView) state.shredZoneReturn = null;
   resetPageExpansions(options);
   state.view = view;
@@ -3380,6 +3380,7 @@ async function navigate(view, options = {}) {
     bikeGarage: renderBikeGarage,
     shredZone: renderShredZone,
     jkcYard: renderJkcYard,
+    trickTracker: renderTrickTracker,
     adminRecords: renderCoachAdminRecords,
     planner: renderPlanner,
     parents: renderParents,
@@ -13522,6 +13523,7 @@ function shredZoneIcon(name) {
     tricks: '<path d="M12 5C8 2 4 3 2 4v16c3-2 7-1 10 1 3-2 7-3 10-1V4c-2-1-6-2-10 1Zm0 0v16M5 8l4 1m-4 3 4 1m6-4 4-1m-4 5 4-1"/>',
     arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
     back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
+    tracker: '<path d="M4 6h3v3H4zM4 11h3v3H4zM4 16h3v3H4zM10 7.5h10M10 12.5h10M10 17.5h6M4.8 7.6l.8.8 1.6-1.8"/>',
     zone: '<path d="m13 2-9 12h7l-1 8L21 9h-8l1-7Z"/>',
   };
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.zone}</svg>`;
@@ -13535,11 +13537,67 @@ function renderShredZone() {
     ["bikeGarage", "garage", "JKC GARAGE", "Create your dream BMX. Every detail, your way.", "Open garage"],
     ["jkcYard", "yard", "JKC YARD", "Drop in and ride your own BMX playground.", "Play Yard"],
     ["tricktionary", "tricks", "TRICKTIONARY", "Your landed tricks. Your growing bag of moves.", "Explore tricks"],
+    ["trickTracker", "tracker", "TRICK TRACKER", "Every trick by level. See what you've landed and what's next.", "Open tracker"],
   ];
   const root = document.querySelector("#view");
-  root.innerHTML = `<section class="shred-zone-page"><header class="shred-zone-header"><button class="shred-zone-back" type="button" data-shred-back aria-label="Back to home">${shredZoneIcon("back")}</button><div><div class="eyebrow">YOUR SPACE TO RIDE</div><h1>SHRED <span>ZONE</span></h1><p>Build your setup. Drop into the Yard. Grow your trick library.</p></div></header><div class="shred-zone-grid">${destinations.map(([view, icon, title, description, action], index) => `<button class="shred-zone-card shred-zone-card--${icon}" type="button" data-shred-destination="${view}"><span class="shred-zone-card__top"><span class="shred-zone-card__number">0${index + 1}</span><span class="shred-zone-card__arrow">${shredZoneIcon("arrow")}</span></span><span class="shred-zone-card__icon">${shredZoneIcon(icon)}</span><strong>${title}</strong><span class="shred-zone-card__description">${description}</span><span class="shred-zone-card__action">${action}${shredZoneIcon("arrow")}</span></button>`).join("")}</div></section>`;
+  root.innerHTML = `<section class="shred-zone-page"><header class="shred-zone-header"><button class="shred-zone-back" type="button" data-shred-back aria-label="Back to home">${shredZoneIcon("back")}</button><div><div class="eyebrow">YOUR SPACE TO RIDE</div><h1>SHRED <span>ZONE</span></h1><p>Build your setup. Drop into the Yard. Grow your trick library.</p></div></header><div class="shred-zone-grid shred-zone-grid--four">${destinations.map(([view, icon, title, description, action], index) => `<button class="shred-zone-card shred-zone-card--${icon}" type="button" data-shred-destination="${view}"><span class="shred-zone-card__top"><span class="shred-zone-card__number">0${index + 1}</span><span class="shred-zone-card__arrow">${shredZoneIcon("arrow")}</span></span><span class="shred-zone-card__icon">${shredZoneIcon(icon)}</span><strong>${title}</strong><span class="shred-zone-card__description">${description}</span><span class="shred-zone-card__action">${action}${shredZoneIcon("arrow")}</span></button>`).join("")}</div></section>`;
   root.querySelector('[data-shred-back]').onclick = () => navigate(isCoachRole(state.profile?.role) ? "more" : "home");
   root.querySelectorAll('[data-shred-destination]').forEach(button => { button.onclick = () => navigate(button.dataset.shredDestination); });
+}
+
+// Trick Tracker: the JKC trick list by level, filled in from the rider's landed
+// Tricktionary tricks. Riders see their own, parents their selected rider, and
+// coaches pick a rider. Nothing is saved from this page.
+async function renderTrickTracker() {
+  const viewerId = state.user?.id;
+  if (!viewerId) return navigate("home");
+  const setupVersion = state.sessionSetupVersion, currentView = state.view;
+  const renderVersion = state.trickTrackerRenderVersion = (state.trickTrackerRenderVersion || 0) + 1;
+  const valid = () => state.user?.id === viewerId && state.sessionSetupVersion === setupVersion && state.view === currentView && state.trickTrackerRenderVersion === renderVersion;
+  const root = document.querySelector("#view");
+  const role = state.profile?.role;
+  const head = (pickerHtml = "") => `<header class="tt-header"><button class="shred-zone-back" type="button" data-tt-back aria-label="Back to Shred Zone">${shredZoneIcon("back")}</button><div><div class="eyebrow">SHRED ZONE</div><h1>TRICK <span>TRACKER</span></h1><p>Every trick on the JKC list, level by level. Ticked from the landed tricks in the Tricktionary.</p></div></header>${pickerHtml}`;
+  const onBack = () => navigate("shredZone");
+  root.innerHTML = `<section class="trick-tracker-page">${head()}<div class="tt-loading" role="status">Opening the Trick Tracker…</div></section>`;
+  root.querySelector("[data-tt-back]").onclick = onBack;
+  let riderId = viewerId, riderName = "", pickerHtml = "";
+  try {
+    if (isCoachRole(role)) {
+      const roster = await getCoachRoster();
+      if (!valid()) return;
+      if (!roster.length) {
+        root.querySelector(".tt-loading").outerHTML = `<div class="tt-empty">No riders linked yet. Add riders first, then their Trick Tracker shows here.</div>`;
+        return;
+      }
+      if (!state.coachTricktionaryAthleteId || !roster.some((athlete) => athlete.id === state.coachTricktionaryAthleteId)) {
+        state.coachTricktionaryAthleteId = state.selectedAthleteId && roster.some((athlete) => athlete.id === state.selectedAthleteId) ? state.selectedAthleteId : roster[0].id;
+      }
+      const athlete = roster.find((entry) => entry.id === state.coachTricktionaryAthleteId);
+      riderId = athlete.id;
+      riderName = firstName(athlete);
+      pickerHtml = `<div class="tt-rider"><label for="trick-tracker-athlete">Rider</label><select id="trick-tracker-athlete">${roster.map((entry) => `<option value="${entry.id}" ${entry.id === athlete.id ? "selected" : ""}>${escapeHtml(entry.display_name)}</option>`).join("")}</select></div>`;
+    } else if (role === "parent") {
+      const context = await getParentRiderContext();
+      if (!valid()) return;
+      if (!context.selected) { root.innerHTML = parentWaitingHtml(); return; }
+      riderId = context.selected.id;
+      riderName = firstName(context.selected);
+    }
+    const data = await getTricktionaryData(riderId);
+    if (!valid()) return;
+    await JKCrewTrickTracker.mount({ root, version: RELEASE_VERSION, entries: landedTricktionaryEntries(data), headHtml: head(pickerHtml), riderName, onBack });
+    if (!valid()) return;
+    root.querySelector("#trick-tracker-athlete")?.addEventListener("change", (event) => {
+      state.coachTricktionaryAthleteId = event.target.value;
+      renderTrickTracker();
+    });
+  } catch (error) {
+    if (!valid()) return;
+    console.error(error);
+    root.innerHTML = `<section class="trick-tracker-page">${head()}<div class="tt-error" role="alert"><strong>Couldn't open the Trick Tracker</strong><p>Check your connection and try again.</p><button class="secondary-btn" type="button" data-tt-retry>Try again</button></div></section>`;
+    root.querySelector("[data-tt-back]").onclick = onBack;
+    root.querySelector("[data-tt-retry]").onclick = () => renderTrickTracker();
+  }
 }
 
 function closeJkcYard() {
