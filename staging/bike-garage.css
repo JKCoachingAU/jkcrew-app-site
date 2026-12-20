@@ -1,0 +1,446 @@
+/* Bike Garage is one bounded workspace. Only the part options and collection scroll. */
+#app #view[data-view="bikeGarage"]{width:100%;max-width:none;margin:0;padding:12px;overflow:hidden}
+/* Installation stays available elsewhere; the workshop footer belongs to saving. */
+body:has(#view[data-view="bikeGarage"]) #install-app{display:none}
+.bike-garage{--bike-ink:#edf1f7;--bike-muted:#a3aebb;--bike-line:#303a47;--bike-surface:#151c25;--bike-raised:#202a36;--bike-field:#0f151e;--bike-accent:#64c9c0;--bike-selected:#233c42;--bike-selected-ink:#c6f2ec;--bike-focus:#87ddd4;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;width:100%;height:var(--bike-workspace-height,calc(100dvh - 180px));min-height:0;margin:0;padding:0;color:var(--bike-ink);overflow:hidden}
+.bike-garage *{box-sizing:border-box}
+.bike-garage [hidden]{display:none!important}
+.bike-garage :is(button,input,select){font-family:inherit;touch-action:manipulation}
+.bike-garage button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;min-height:44px;margin:0;padding:9px 13px;border:1px solid var(--bike-line);border-radius:10px;background:var(--bike-raised);color:var(--bike-ink);font-size:13px;font-weight:650;line-height:1.3;letter-spacing:0;text-transform:none;text-decoration:none;box-shadow:none;cursor:pointer;transition:background .15s,border-color .15s;transform:none}
+.bike-garage button:hover:not(:disabled){background:var(--bike-selected);border-color:#667987;transform:none;box-shadow:none}
+.bike-garage button:disabled{opacity:.42;cursor:default}
+.bike-garage :is(button,input,select,summary,a,[tabindex]):focus-visible{outline:2px solid var(--bike-focus);outline-offset:3px}
+.bike-garage .bike-eyebrow{display:block;color:var(--bike-muted);font:600 9px/1.4 'Roboto Mono',monospace;letter-spacing:1.3px}
+.bike-garage-header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin:0;padding:0}
+.bike-header-title{display:flex;align-items:center;gap:11px;min-width:0}
+.bike-garage-header h1{margin:1px 0 0;font:700 28px/1 'Barlow Condensed',sans-serif;letter-spacing:.1px;text-transform:none}
+.bike-garage .bike-back{flex:0 0 44px;width:44px;height:44px;padding:0;background:transparent;font-size:22px}
+.bike-garage .bike-collection-open{flex:0 0 auto;background:transparent;white-space:nowrap;font-size:12px}
+.bike-collection-open>span{display:inline-grid;place-items:center;min-width:21px;height:21px;border-radius:6px;background:var(--bike-raised);font:600 10px/1 'Roboto Mono',monospace;color:var(--bike-muted)}
+.bike-workshop-grid{display:grid;grid-template-columns:minmax(0,1.42fr) minmax(315px,1fr);gap:12px;min-height:0;min-width:0;align-items:stretch}
+
+/* The photograph stays static while the controls beside it change. */
+.bike-stage{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-width:0;min-height:0;overflow:hidden;border:1px solid #d3d8df;border-radius:16px;background:radial-gradient(ellipse at 50% 36%,#fff,#f0f1f3 68%,#e5e8ec);color:#2c3440;isolation:isolate}
+.bike-stage-top,.bike-stage-bottom{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;min-width:0}
+.bike-stage-top{font:600 9px/1.3 'Roboto Mono',monospace;letter-spacing:1.2px;color:#616c79}
+.bike-stage-top>span:first-child{display:flex;align-items:center;gap:7px;min-width:0}
+.bike-stage-top i{height:7px;width:7px;flex:0 0 7px;border-radius:50%;box-shadow:0 0 0 1px #8e99a6}
+.bike-garage .bike-stage button{background:#ffffffa8;color:#3b4654;border-color:#bfc7d1}
+.bike-garage .bike-stage button:hover:not(:disabled){background:#fff;border-color:#8a97a5}
+.bike-garage .bike-stage button:focus-visible{outline-color:#725393}
+.bike-garage .bike-stage-top [data-bike-new]{padding:7px 10px;font-size:11px;white-space:nowrap}
+.bike-stage-art{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;width:100%;height:100%;padding:0 5px;overflow:hidden}
+.bike-stage-art>svg{display:block;width:100%;height:100%!important;max-height:100%;min-height:0;overflow:visible}
+.bike-stage-art [data-bike-part]{cursor:pointer;outline:none}
+.bike-stage-art [data-bike-part]:focus-visible{filter:none}
+.bike-stage-art [data-bike-part]:focus-visible .bike-photo-hit{stroke:#805daa;stroke-width:2;stroke-opacity:.8}
+.bike-stage-bottom{padding-top:4px;padding-bottom:7px}
+.bike-stage-bottom>div{min-width:0}
+.bike-stage-bottom h2{margin:0;font:700 22px/1.15 'Barlow Condensed',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bike-stage-bottom span{display:block;margin-top:3px;font-size:11px;line-height:1.35;color:#65717f}
+.bike-garage .bike-stage-bottom button{flex:0 0 44px;width:44px;height:44px;padding:0;font-size:25px}
+.bike-edit-tools{position:relative;z-index:2;display:flex;gap:6px;padding:7px 12px;border-top:1px solid #d7dce3;background:#eef0f3c7}
+.bike-garage .bike-edit-tools button{flex:1;min-width:0;padding:7px 6px;border-radius:8px;font-size:12px;white-space:nowrap;background:#ffffff7d}
+.bike-garage .bike-edit-tools button:last-child{flex:1.35}
+.bike-camera-menu{position:relative;flex:1;display:flex}
+.bike-garage .bike-camera-menu>summary{flex:1;min-width:0;padding:7px 6px;border-radius:8px;font-size:12px;white-space:nowrap;background:#ffffff7d;list-style:none;cursor:pointer}
+.bike-camera-menu>summary::-webkit-details-marker{display:none}
+.bike-camera-picker{position:absolute;z-index:12;top:calc(100% + 6px);left:0;display:flex;flex-direction:column;gap:4px;min-width:180px;padding:8px;border:1px solid var(--bike-line);border-radius:12px;background:var(--bike-surface);box-shadow:0 12px 28px #0006}
+.bike-garage .bike-camera-picker button{width:100%;justify-content:flex-start;padding:8px 10px;font-size:12px;background:var(--bike-field)}
+.bike-camera-autorotate{display:flex;align-items:center;gap:8px;margin-top:2px;padding:8px 10px;border-top:1px solid var(--bike-line);color:var(--bike-ink);font-size:12px;font-weight:600;cursor:pointer}
+.bike-camera-autorotate input{appearance:auto;accent-color:var(--bike-accent);cursor:pointer}
+.bike-photo-status{position:absolute;inset:60px 8px 115px;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px;border-radius:10px;background:#f3f5f8f5;color:#566273;font-size:13px;line-height:1.4;text-align:center}
+.bike-garage .bike-photo-status button{min-height:44px;background:#fff;color:#374454;border-color:#aab6c5}
+
+/* Fixed navigation, followed by one independently scrolling option pane. */
+.bike-controls{display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid var(--bike-line);border-radius:16px;background:var(--bike-surface);box-shadow:inset 0 1px 0 #ffffff05}
+.bike-control-navigation{position:relative;z-index:5;flex:0 0 auto;min-width:0;padding:7px 8px 0;border-bottom:1px solid var(--bike-line)}
+.bike-part-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:3px;border:1px solid var(--bike-line);border-radius:10px;background:var(--bike-field)}
+.bike-garage .bike-part-tabs button{display:flex;flex-direction:row;gap:6px;min-width:0;min-height:44px;padding:6px 3px;border:0;border-radius:7px;background:transparent;color:var(--bike-muted);font-size:11px;white-space:nowrap}
+.bike-part-tabs i{font-style:normal;font-size:17px;line-height:1}
+.bike-garage .bike-part-tabs button[aria-pressed=true]{background:var(--bike-raised);color:var(--bike-ink);box-shadow:inset 0 -2px 0 var(--bike-accent)}
+.bike-part-menu{position:relative;margin:0;padding:0;border:0;background:transparent}
+.bike-part-menu summary,.bike-part-current{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:47px;margin:0;padding:5px 5px;list-style:none;border:0;border-radius:5px;background:transparent;color:var(--bike-ink)}
+.bike-part-menu summary{cursor:pointer}
+.bike-part-menu summary::-webkit-details-marker{display:none}
+.bike-part-menu summary>span:first-child,.bike-part-current>span:first-child{display:flex;align-items:center;gap:9px;min-width:0}
+.bike-part-menu small,.bike-part-current small{color:var(--bike-muted);font:600 8px/1 'Roboto Mono',monospace;letter-spacing:1px}
+.bike-part-menu strong,.bike-part-current strong{font-size:14px;font-weight:650;line-height:1.2}
+.bike-part-menu-hint{display:flex;align-items:center;gap:7px;color:var(--bike-muted);font-size:10px;line-height:1.3}
+.bike-part-menu-hint b{font-size:18px;line-height:1;font-weight:400;color:var(--bike-accent)}
+.bike-part-menu[open] summary{color:var(--bike-selected-ink)}
+.bike-part-menu[open] .bike-part-menu-hint b{transform:rotate(180deg)}
+.bike-part-picker{position:absolute;z-index:10;top:calc(100% - 1px);left:-2px;right:-2px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-height:min(300px,42dvh);overflow-y:auto;overscroll-behavior:contain;padding:10px;border:1px solid #51616f;border-radius:0 0 12px 12px;background:var(--bike-surface);box-shadow:0 12px 24px #0005}
+.bike-garage .bike-part-picker button{min-width:0;min-height:44px;padding:7px 6px;font-size:11px;background:var(--bike-field);border-radius:8px}
+.bike-garage .bike-part-picker button[aria-pressed=true]{background:var(--bike-selected);color:var(--bike-selected-ink);border-color:var(--bike-accent)}
+.bike-control-scroll{flex:1 1 0;min-height:0;min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#526372 transparent;scrollbar-gutter:stable;touch-action:pan-y;padding:13px 13px 16px;border-radius:0 0 15px 15px}
+.bike-control-scroll:focus-visible{outline-offset:-3px}
+.bike-colour-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;min-height:13px}
+.bike-colour-name{display:flex;align-items:center;gap:6px;font-size:10px;line-height:1.3;color:var(--bike-muted);text-align:right}
+.bike-colour-name i{display:block;width:9px;height:9px;flex:0 0 9px;border:1px solid #a9b7bd;border-radius:50%}
+.bike-style-options{margin:16px 0 0}
+.bike-style-options>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.bike-component-options{margin:0 0 15px}
+.bike-garage .bike-style-options button{flex:1;min-width:44px;padding:8px 7px;font-size:11px;white-space:normal;border-radius:8px}
+.bike-garage .bike-style-options button[aria-pressed=true]{background:var(--bike-selected);color:var(--bike-selected-ink);border-color:#64928f;box-shadow:inset 0 -1px 0 var(--bike-accent)}
+.bike-finishes>div{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:7px}
+.bike-garage .bike-finishes button{display:flex;flex-direction:column;gap:5px;min-width:0;min-height:57px;padding:5px 4px 6px;border-radius:8px;background:var(--bike-field);font-size:10px}
+.bike-garage .bike-finishes button[aria-pressed=true]{border-color:var(--bike-accent);box-shadow:inset 0 0 0 1px var(--bike-accent)}
+.bike-finish-sample{display:block;width:100%;height:24px;border-radius:4px;box-shadow:inset 0 1px 0 #ffffff55}
+.bike-finish-sample.is-gloss{background:linear-gradient(120deg,#244d60,#85cbd8 40%,#d6faff 47%,#428b9d 54%,#183945)}
+.bike-finish-sample.is-matte{background:linear-gradient(120deg,#465d62,#7d9194,#435d60)}
+.bike-finish-sample.is-chrome{background:linear-gradient(155deg,#20313d,#edf3f6 28%,#7b8b98 42%,#17232d 47%,#eefaff 51%,#8996a1 67%,#f3f8fc 80%,#5e7684)}
+.bike-finish-sample.is-raw{background:repeating-linear-gradient(1deg,#a7b3b8 0,#a7b3b8 1px,#819095 2px,#a0aaad 3px)}
+.bike-finish-sample.is-jetfuel{background:linear-gradient(120deg,#07596e,#2dadcb 17%,#6532a2 35%,#b12899 50%,#dc9945 70%,#cdf187 85%,#208674)}
+.bike-colour-section{margin-top:16px}
+.bike-control-scroll>.bike-colour-section:first-child{margin-top:0}
+.bike-palette{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.bike-garage .bike-swatch{display:inline-flex;align-items:center;justify-content:center;width:100%;min-width:0;min-height:44px;height:44px;padding:0;border:2px solid transparent;border-radius:8px;background:var(--swatch);box-shadow:inset 0 0 0 1px #ffffff30}
+.bike-garage .bike-swatch:hover:not(:disabled){background:var(--swatch);border-color:#fff}
+.bike-garage .bike-swatch[aria-pressed=true]{outline:2px solid var(--bike-focus);outline-offset:2px}
+.bike-swatch span{display:inline-grid;place-items:center;width:21px;height:21px;border-radius:50%;background:#101826b3;color:#fff;font-size:13px}
+.bike-swatch span:empty{display:none}
+.bike-custom-colour{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 0;padding-top:10px;border-top:1px solid var(--bike-line);color:var(--bike-muted);font-size:12px}
+.bike-garage .bike-custom-colour input,.bike-garage .bike-fade-colour input{flex:0 0 50px;min-width:50px;width:50px;height:44px;padding:3px;border:1px solid var(--bike-line);border-radius:8px;background:var(--bike-field);cursor:pointer}
+.bike-fade-colour{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px;border:1px solid var(--bike-line);border-radius:9px;background:var(--bike-field)}
+.bike-fade-colour>span:first-child{flex:1;min-width:0}
+.bike-fade-colour strong{display:block;font-size:12px}
+.bike-fade-colour small{display:block;margin-top:3px;color:var(--bike-muted);font-size:10px}
+.bike-fade-preview{width:38px;height:24px;border:1px solid #ffffff40;border-radius:12px}
+.bike-control-tip{margin:13px 0 0;color:var(--bike-muted);font-size:11px;line-height:1.5}
+.bike-tap-tip{margin-top:15px;font-size:10px}
+
+/* Both brakes are independent labelled touch controls. */
+.bike-brake-setup{min-width:0;margin:0 0 15px;padding:0;border:0}
+.bike-brake-setup legend{margin-bottom:6px;padding:0}
+.bike-brake-setup>label{display:flex;align-items:center;gap:10px;min-height:48px;margin:7px 0;padding:10px 12px;border:1px solid var(--bike-line);border-radius:9px;background:var(--bike-field);color:var(--bike-ink);font-size:13px;font-weight:600;cursor:pointer}
+.bike-brake-setup input{appearance:auto;flex:0 0 20px;width:20px;height:20px;min-height:20px;margin:0;accent-color:var(--bike-accent);cursor:pointer}
+.bike-brake-setup>label>b{margin-left:auto;color:var(--bike-selected-ink);visibility:hidden}
+.bike-brake-setup>label:has(input:checked){background:var(--bike-selected);border-color:#64928f}
+.bike-brake-setup>label:has(input:checked)>b{visibility:visible}
+.bike-brake-setup>label:has(input:disabled){opacity:.55;cursor:default}
+
+/* Original seat designs keep a dense, touchable gallery within the options pane. */
+.bike-seat-library{margin-top:16px;padding-top:13px;border-top:1px solid var(--bike-line)}
+.bike-library-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bike-garage .bike-library-heading button{padding:7px 10px;font-size:11px;background:transparent}
+.bike-garage .bike-library-heading button[aria-pressed=true]{color:var(--bike-selected-ink);border-color:var(--bike-accent)}
+.bike-seat-filter{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0;color:var(--bike-muted);font-size:11px}
+#app #view[data-view="bikeGarage"] .bike-seat-filter select{min-width:0;max-width:185px;min-height:44px;padding:8px 25px 8px 10px;border:1px solid var(--bike-line);border-radius:8px;background:var(--bike-field);color:var(--bike-ink);font-family:inherit;font-size:16px;font-weight:600;line-height:1.4}
+.bike-seat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.bike-garage .bike-seat-tile{position:relative;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:5px;min-width:0;min-height:78px;padding:5px 5px 7px;border-radius:8px;background:var(--bike-field);font-size:10px;line-height:1.3;text-align:center}
+.bike-seat-thumb{display:block;height:42px;overflow:hidden;border-radius:4px;background:#dfdfe5}
+.bike-seat-thumb svg{display:block;width:100%;height:100%}
+.bike-garage .bike-seat-tile[aria-pressed=true]{border-color:var(--bike-accent);box-shadow:inset 0 0 0 1px var(--bike-accent);color:var(--bike-selected-ink)}
+.bike-seat-tile>b{position:absolute;top:6px;right:6px;width:16px;height:16px;border-radius:50%;background:#1b373c;color:#d3fff8;font:600 10px/16px sans-serif}
+.bike-seat-pagination{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;color:var(--bike-muted);font-size:11px}
+.bike-garage .bike-seat-pagination button{padding:8px;background:transparent}
+.bike-design-note{margin:10px 0 0;color:var(--bike-muted);font-size:11px;line-height:1.6}
+.bike-design-note strong{color:var(--bike-ink)}
+.bike-design-note a{display:block;margin-top:5px;color:var(--bike-accent);text-decoration:underline;text-underline-offset:3px}
+
+/* The current name and save action remain visible at every option scroll position. */
+.bike-save-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;min-width:0;margin:0;padding:8px 10px;border:1px solid var(--bike-line);border-radius:12px;background:var(--bike-surface)}
+.bike-name-field{position:relative;display:block;min-width:0;max-width:540px}
+.bike-name-field>span{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.bike-garage .bike-name-field input{display:block;width:100%;min-width:0;min-height:44px;height:44px;padding:10px 12px;border:1px solid var(--bike-line);border-radius:8px;background:var(--bike-field);color:var(--bike-ink);font-size:16px;line-height:1.3;outline-offset:2px}
+.bike-save-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0}
+.bike-garage .bike-primary{min-height:44px;padding:10px 18px;border:1px solid #82d6cb;border-radius:8px;background:#74d4c8;color:#102d2c;font-size:13px;font-weight:750;white-space:nowrap}
+.bike-garage .bike-primary:hover:not(:disabled){background:#9be4da;border-color:#bbefe8}
+.bike-garage .bike-save-copy{flex:0 0 44px;width:44px;height:44px;padding:0;background:transparent;font-size:23px}
+.bike-save-status{grid-column:1/-1;min-width:0;min-height:14px;margin:0;color:var(--bike-muted);font-size:11px;line-height:1.35;overflow-wrap:anywhere}
+.bike-save-status.error{color:#ffbeb7}
+
+/* Saved designs and inspiration open separately, never below the editor. */
+.bike-collection-dialog{width:min(960px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);margin:auto;padding:0;overflow:hidden;border:1px solid #4d5b6b;border-radius:18px;background:var(--bike-field);color:var(--bike-ink);box-shadow:0 30px 90px #0009}
+.bike-collection-dialog[open]{display:flex;flex-direction:column}
+.bike-collection-dialog::backdrop{background:#040812bd;backdrop-filter:blur(5px)}
+.bike-collection-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:15px;flex:0 0 auto;padding:15px 18px;border-bottom:1px solid var(--bike-line);background:var(--bike-surface)}
+.bike-collection-dialog>header h2{margin:3px 0 0;font:700 28px/1.1 'Barlow Condensed',sans-serif}
+.bike-collection-dialog>header button{width:44px;height:44px;padding:0;background:transparent;font-size:26px}
+.bike-collection-status{position:sticky;top:0;z-index:2;margin:0 0 12px;padding:10px 12px;border:1px solid var(--bike-line);border-radius:9px;background:var(--bike-surface);color:var(--bike-muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.bike-collection-status.error{color:#ffbeb7;border-color:#815554}
+.bike-collection-body{min-height:0;padding:16px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#526372 transparent}
+.bike-garage-shelf,.bike-parts-inspiration{overflow:hidden;border:1px solid var(--bike-line);border-radius:12px;background:var(--bike-surface)}
+.bike-garage-shelf summary,.bike-parts-inspiration summary{display:flex;align-items:center;justify-content:space-between;gap:15px;min-height:75px;padding:15px 18px;list-style:none;cursor:pointer}
+.bike-garage-shelf summary::-webkit-details-marker,.bike-parts-inspiration summary::-webkit-details-marker{display:none}
+.bike-garage-shelf summary strong,.bike-parts-inspiration summary strong{display:block;margin-top:3px;font:700 25px/1.15 'Barlow Condensed',sans-serif}
+.bike-garage-shelf summary small{margin-left:9px;color:var(--bike-muted);font:500 11px/1 'Roboto Mono',monospace}
+.bike-garage-shelf summary>b,.bike-parts-inspiration summary b{color:var(--bike-accent);font-size:25px;font-weight:400}
+.bike-garage-shelf[open] summary>b,.bike-parts-inspiration[open] summary b{transform:rotate(45deg)}
+.bike-garage-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:0 18px 15px}
+.bike-garage-toolbar p{margin:0 auto 0 0;color:var(--bike-muted);font-size:12px;line-height:1.5}
+.bike-garage .bike-garage-toolbar button{background:transparent;font-size:12px}
+.bike-saved-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0 18px 18px}
+.bike-saved-card{min-width:0;overflow:hidden;border:1px solid var(--bike-line);border-radius:12px;background:var(--bike-field)}
+.bike-saved-card.is-current{border-color:var(--bike-accent)}
+.bike-saved-art{padding:6px;background:radial-gradient(ellipse at 50% 35%,#fff,#e5e8ed)}
+.bike-saved-art svg,.bike-saved-art img{display:block;width:100%;height:auto}
+.bike-saved-title{padding:12px 12px 5px}
+.bike-saved-title>span{color:var(--bike-muted);font:500 9px/1 'Roboto Mono',monospace;letter-spacing:1px}
+.bike-saved-title h3{margin:6px 0;font:600 17px/1.3 'Barlow',sans-serif;overflow-wrap:anywhere}
+.bike-saved-actions{display:flex;gap:6px;padding:6px 10px 12px}
+.bike-garage .bike-saved-actions button{flex:1;min-width:0;padding:8px 6px;font-size:11px}
+.bike-garage .bike-saved-actions [data-bike-remove]{flex:0;color:#ffb9b2;background:transparent}
+.bike-garage-empty{grid-column:1/-1;padding:23px;border:1px dashed #536270;border-radius:10px;text-align:center}
+.bike-garage-empty strong{font-size:16px;font-weight:600}
+.bike-garage-empty p{margin:7px 0 0;color:var(--bike-muted);font-size:13px;line-height:1.5}
+.bike-parts-inspiration{margin-top:12px}
+.bike-parts-inspiration>p{margin:0;padding:0 18px 15px;color:var(--bike-muted);font-size:12px;line-height:1.6}
+.bike-shop-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0 18px 18px}
+.bike-shop-grid a{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--bike-line);border-radius:10px;background:var(--bike-field);color:var(--bike-ink);text-decoration:none}
+.bike-shop-grid a:hover{border-color:var(--bike-accent);background:var(--bike-raised)}
+.bike-shop-grid a>span{color:var(--bike-accent);font:500 9px/1.5 'Roboto Mono',monospace;text-transform:uppercase;letter-spacing:.6px}
+.bike-shop-grid strong{font-size:13px;font-weight:650;line-height:1.4}
+.bike-shop-grid strong b{color:var(--bike-accent)}
+.bike-shop-grid small{color:var(--bike-muted);font-size:11px;line-height:1.6}
+.bike-garage-footnote{margin:13px 0 0;color:var(--bike-muted);font-size:11px;line-height:1.5;text-align:center}
+
+/* Fullscreen foundations are shared with bike-preview.css. */
+.bike-fullscreen{max-width:none;max-height:none;width:100vw;height:100dvh;padding:80px 4vw 20px;border:0;background:radial-gradient(ellipse at 50% 35%,#fff,#e6e9ee 85%);color:#242b36;margin:0;overflow:auto}
+.bike-fullscreen[open]{display:flex;flex-direction:column;align-items:center;justify-content:center}
+.bike-fullscreen::backdrop{background:#e6e9ee}
+.bike-fullscreen>svg{display:block;width:100%;max-width:1300px;min-height:0;flex:1}
+.bike-fullscreen-close{position:absolute;right:max(18px,env(safe-area-inset-right));top:max(18px,env(safe-area-inset-top));background:#ffffffcc;border:1px solid #bdc4cd;border-radius:12px;width:48px;height:48px;font-size:28px;color:#333d4b;cursor:pointer}
+.bike-preview-title{text-align:center;flex:0 0 auto}
+.bike-preview-title>span{font:600 11px/1.5 'Roboto Mono',monospace;letter-spacing:3px;color:#705484}
+.bike-preview-title h2{font:700 clamp(28px,4vw,46px)/1.15 'Barlow Condensed',sans-serif;margin:8px 0 0;overflow-wrap:anywhere}
+
+/* The entry card lives on other JKCREW pages and keeps its existing appearance. */
+.bike-garage-entry{width:100%;display:flex!important;align-items:center;gap:18px;text-align:left;margin:0 0 22px;padding:22px!important;background:linear-gradient(110deg,#252238,#162336)!important;border:1px solid #635284!important;border-radius:18px!important;color:#f3edff!important;box-shadow:none!important;cursor:pointer}
+.bike-entry-icon{display:grid;place-items:center;border:1px solid #9576be;border-radius:14px;width:58px;height:58px;font-size:35px;flex:0 0 58px;color:#cba8ff;background:#c499ff12}
+.bike-garage-entry>span:nth-child(2){display:flex;flex-direction:column;gap:5px;min-width:0}
+.bike-garage-entry small{font:600 10px/1.4 'Roboto Mono',monospace;letter-spacing:2px;color:#c3a0ee}
+.bike-garage-entry strong{font:700 27px/1.1 'Barlow Condensed',sans-serif;text-transform:none}
+.bike-garage-entry>span>span{font-size:13px;font-weight:400;text-transform:none;letter-spacing:0;color:#b7c1d3}
+.bike-garage-entry>b{margin-left:auto;font-size:25px;color:#c4aae5}
+
+/* Shared tokens keep all options legible in both app themes. */
+html[data-theme=light] #app #view[data-view="bikeGarage"]{background:#edf1f5}
+html[data-theme=light] #app #view[data-view="bikeGarage"] .bike-garage{--bike-ink:#243245;--bike-muted:#58697c;--bike-line:#c9d2dd;--bike-surface:#fff;--bike-raised:#ecf0f5;--bike-field:#f5f7fa;--bike-accent:#247b75;--bike-selected:#e1efed;--bike-selected-ink:#205e58;--bike-focus:#307f78}
+html[data-theme=light] #app #view[data-view="bikeGarage"] .bike-garage .bike-primary{background:#257f77;color:#fff;border-color:#257f77}
+html[data-theme=light] #app #view[data-view="bikeGarage"] .bike-garage .bike-primary:hover:not(:disabled){background:#186960;border-color:#186960}
+html[data-theme=light] #app #view[data-view="bikeGarage"] .bike-garage .bike-saved-actions [data-bike-remove],html[data-theme=light] #app #view[data-view="bikeGarage"] .bike-save-status.error,html[data-theme=light] #app #view[data-view="bikeGarage"] .bike-collection-status.error{color:#a43938}
+html[data-theme=light] #app #view[data-view="bikeGarage"] .bike-part-picker{border-color:#b4c3ce;box-shadow:0 12px 24px #20364b26}
+
+/* An immersive bike viewer with one bottom dock. Back returns to the app navigation. */
+#app:has(#view[data-view="bikeGarage"]) :is(.topbar,.bottom-nav){display:none!important}
+#app #view[data-view="bikeGarage"]{padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));background:#0b1018}
+.bike-garage{position:relative;gap:8px;grid-template-rows:44px minmax(0,1fr) auto}
+.bike-garage-header h1{font-size:25px}
+.bike-garage .bike-back{border-color:transparent}
+.bike-garage .bike-collection-open{border-color:transparent}
+.bike-workshop-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:0;overflow:hidden;border:1px solid var(--bike-line);border-radius:18px;background:var(--bike-surface)}
+.bike-stage{display:block;border:0;border-radius:0;min-height:120px}
+.bike-stage-art{position:absolute;inset:0;padding:32px 4px 42px}
+.bike-stage-art>svg{width:100%;height:100%;max-height:100%;overflow:hidden}
+.bike-stage-art>canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
+.bike-stage-top{position:absolute;inset:8px 10px auto;padding:0;pointer-events:none;font-size:8px}
+.bike-stage-top button{pointer-events:auto}
+.bike-garage .bike-stage-top [data-bike-new]{font-size:11px;border-color:transparent;background:#fff9}
+.bike-stage-bottom{position:absolute;inset:auto 10px 10px;padding:0;pointer-events:none;align-items:flex-end}
+.bike-stage-bottom>div{max-width:calc(100% - 54px);padding:4px 8px;background:#f6f7f9c2;border-radius:8px}
+.bike-stage-bottom h2{font-size:21px}
+.bike-stage-bottom span{font-size:10px}
+.bike-stage-bottom button{pointer-events:auto}
+.bike-edit-tools{position:absolute;top:60px;left:10px;display:flex;flex-direction:column;gap:4px;padding:0;border:0;background:none;pointer-events:none}
+.bike-garage .bike-edit-tools button{flex:none;width:44px;height:44px;min-height:44px;padding:0;background:#ffffffa8;border-color:#bfc7d180;font-size:19px;pointer-events:auto}
+.bike-edit-tools span{display:none}
+.bike-garage .bike-edit-tools button:last-child{flex:none;font-size:20px}
+.bike-camera-menu{flex:none;pointer-events:auto}
+.bike-garage .bike-camera-menu>summary{width:44px;height:44px;min-height:44px;padding:0;background:#ffffffa8;border:1px solid #bfc7d180;border-radius:10px;font-size:19px;display:flex;align-items:center;justify-content:center}
+.bike-camera-picker{top:0;left:calc(100% + 6px)}
+.bike-photo-status{inset:70px 60px 80px;background:#f3f5f8ed}
+.bike-controls{border:0;border-radius:0;max-height:none;min-height:0}
+.bike-control-navigation{order:2;padding:6px 8px;border:0;border-top:1px solid var(--bike-line)}
+.bike-part-tabs{gap:4px;padding:0;border:0;background:none;max-width:740px;margin:0 auto}
+.bike-garage .bike-part-tabs button{min-height:46px;border-radius:9px;font-size:12px;gap:8px}
+.bike-garage .bike-part-tabs button[aria-pressed=true]{background:var(--bike-selected);color:var(--bike-selected-ink);box-shadow:none}
+.bike-options-sheet{display:flex;flex-direction:column;max-height:min(260px,calc(var(--bike-workspace-height,700px) * .38));height:min(260px,calc(var(--bike-workspace-height,700px) * .38));min-height:0;border-top:1px solid var(--bike-line)}
+.bike-sheet-heading{display:flex;align-items:center;gap:8px;flex:0 0 48px;padding:0 max(12px,calc((100% - 740px)/2));border-bottom:1px solid var(--bike-line)}
+.bike-sheet-heading>[data-bike-part-navigation]{flex:1;min-width:0}
+.bike-garage [data-bike-sheet-close]{min-width:44px;width:44px;min-height:44px;height:44px;padding:0;border:0;background:none;font-size:25px;color:var(--bike-muted)}
+.bike-part-menu summary,.bike-part-current{min-height:44px;padding:4px 0}
+.bike-part-menu small,.bike-part-current small{display:none}
+.bike-part-menu strong,.bike-part-current strong{font-size:15px}
+.bike-part-current .bike-part-menu-hint{display:none}
+.bike-part-picker{top:100%;max-height:210px;grid-template-columns:repeat(4,minmax(0,1fr));border-radius:0 0 10px 10px;left:0;right:0}
+.bike-control-scroll{padding:14px max(14px,calc((100% - 740px)/2)) 18px;border-radius:0;flex:1;scrollbar-gutter:auto}
+.bike-palette{grid-template-columns:repeat(12,minmax(0,1fr));gap:8px}
+.bike-garage .bike-swatch{height:44px;min-height:44px;border-radius:50%;max-width:48px;justify-self:center}
+.bike-finishes{margin-top:14px}
+.bike-control-scroll>.bike-finishes:first-child{margin-top:0}
+.bike-finishes>div{max-width:520px}
+.bike-garage .bike-finishes button{min-height:57px}
+.bike-seat-grid{grid-template-columns:repeat(8,minmax(0,1fr))}
+.bike-tap-tip{display:none}
+.bike-save-bar{border:0;background:none;padding:0 2px;gap:2px 10px}
+.bike-name-field{max-width:none}
+.bike-garage .bike-name-field input{background:none;border-color:transparent;font-size:16px;padding:7px 4px}
+.bike-garage .bike-name-field input:focus{border-color:var(--bike-accent);background:var(--bike-field)}
+.bike-save-status{font-size:10px;min-height:13px;padding-left:4px}
+.bike-garage .bike-primary{padding:9px 18px}
+@media(max-width:600px){
+ #app #view[data-view="bikeGarage"]{padding:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}
+ .bike-garage{gap:6px}
+ .bike-garage-header h1{font-size:23px}
+ .bike-garage .bike-collection-open{font-size:11px;padding:7px}
+ .bike-workshop-grid{border-radius:14px}
+ .bike-stage-top{inset:6px 8px auto}
+ .bike-stage-bottom{inset:auto 8px 8px}
+ .bike-stage-bottom h2{font-size:18px}
+ .bike-edit-tools{left:8px}
+ .bike-garage .bike-part-tabs button{font-size:11px;gap:5px}
+ .bike-part-tabs i{font-size:17px}
+ .bike-control-navigation{padding:5px}
+ .bike-palette{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+ .bike-garage .bike-swatch{max-width:44px}
+ .bike-seat-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .bike-part-picker{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .bike-garage .bike-primary{padding:9px 12px;font-size:12px}
+ .bike-save-bar{gap:2px 4px}
+ .bike-save-actions{gap:3px}
+ .bike-garage .bike-name-field input{font-size:16px}
+ .bike-collection-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:14px}
+ .bike-collection-dialog>header{padding:11px 12px}
+ .bike-collection-body{padding:10px}
+ .bike-saved-grid,.bike-shop-grid{grid-template-columns:minmax(0,1fr);padding:0 12px 12px}
+}
+@media(max-height:500px) and (orientation:landscape){
+ .bike-garage{grid-template-rows:44px minmax(0,1fr);gap:4px}
+ .bike-save-bar{position:absolute;top:6px;right:130px;width:310px;max-width:45%;z-index:2;grid-template-columns:minmax(0,1fr) auto}
+ .bike-save-status{display:none}
+ .bike-save-actions{gap:3px}
+ .bike-garage .bike-primary{padding:8px;font-size:11px}
+ .bike-garage .bike-name-field input{font-size:16px}
+ .bike-garage .bike-save-copy{display:none}
+ .bike-stage-bottom>div{display:none}
+ .bike-stage-top>span:first-child{display:none}
+ .bike-stage-top{justify-content:flex-end}
+ .bike-options-sheet{height:155px;max-height:155px}
+ .bike-garage[data-controls-open=true] .bike-workshop-grid{grid-template-columns:minmax(0,1fr) minmax(280px,44%);grid-template-rows:minmax(0,1fr)}
+ .bike-garage[data-controls-open=true] .bike-controls{border-left:1px solid var(--bike-line)}
+ .bike-garage[data-controls-open=true] .bike-options-sheet{height:auto;max-height:none;flex:1}
+ .bike-sheet-heading{padding:0 10px}
+ .bike-control-scroll{padding:10px}
+ .bike-garage .bike-part-tabs button{font-size:10px;gap:4px}
+ .bike-garage .bike-part-tabs i{display:none}
+ .bike-palette{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:reduce){.bike-garage *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+@media(forced-colors:active){.bike-garage button[aria-pressed=true],.bike-part-menu[open] summary{outline:2px solid Highlight;outline-offset:-3px}.bike-garage .bike-swatch{forced-color-adjust:none}.bike-garage .bike-swatch:focus-visible{outline-color:Highlight}}
+/* View actions stay in one shallow row, clear of the bike name when options open. */
+.bike-stage-top>span:first-child{display:none}
+.bike-stage-top{justify-content:flex-end}
+.bike-edit-tools{top:8px;left:8px;flex-direction:row;gap:4px}
+.bike-camera-picker{top:calc(100% + 6px);left:0}
+.bike-stage-art[data-view="3d"]{padding:0}
+.bike-garage .bike-stage-top [data-bike-new]{max-width:96px;min-height:44px;padding:6px 8px}
+@media(max-width:370px){.bike-garage .bike-stage-top [data-bike-new]{font-size:10px;padding:6px}.bike-edit-tools{gap:2px}}
+#app #view[data-view="bikeGarage"] .bike-stage-bottom h2{color:#2c3440}
+
+/* Keep view selection beside the photo action, clear of the editing toolbar. */
+.bike-stage-bottom .bike-view-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;max-width:none;padding:0;background:transparent;pointer-events:auto}
+.bike-stage-bottom>div:first-child{flex:0 1 auto;min-width:0}
+@media(max-height:440px) and (orientation:landscape){.bike-stage-bottom .bike-view-actions{display:flex;margin-left:auto}}
+
+/* A quiet tool dock: colour belongs to the bike, emphasis to the active choice. */
+.bike-garage{--bike-surface:#15191f;--bike-raised:#20262e;--bike-field:#11151b;--bike-line:#303741;--bike-selected:#253536;--bike-accent:#80c9c0;--bike-selected-ink:#e5f4f1;--bike-muted:#9ca6b2}
+.bike-garage .bike-ui-icon{display:block;flex:none;width:20px;height:20px}
+.bike-garage :is(button,summary){-webkit-tap-highlight-color:transparent}
+.bike-workshop-grid{border-color:var(--bike-line);box-shadow:0 8px 24px #00000014}
+.bike-controls,.bike-options-sheet{background:var(--bike-surface)}
+.bike-controls{container-type:inline-size}
+.bike-control-navigation{padding:6px 16px;background:var(--bike-field)}
+.bike-part-tabs{max-width:920px;gap:6px}
+.bike-garage .bike-part-tabs button{position:relative;min-height:48px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--bike-muted);font-size:13px;font-weight:600;gap:10px}
+.bike-part-tabs i{display:flex;align-items:center;justify-content:center;font-style:normal}
+.bike-garage .bike-part-tabs button[aria-pressed=true]{background:var(--bike-raised);border-color:var(--bike-line);color:var(--bike-ink)}
+.bike-garage .bike-part-tabs button[aria-pressed=true]::after{content:"";position:absolute;bottom:0;left:35%;right:35%;height:2px;background:var(--bike-accent);border-radius:2px}
+.bike-garage .bike-part-tabs button[aria-pressed=true] .bike-ui-icon{color:var(--bike-accent)}
+.bike-options-sheet{height:min(280px,calc(var(--bike-workspace-height,700px)*.38));max-height:min(280px,calc(var(--bike-workspace-height,700px)*.38))}
+.bike-sheet-heading{flex-basis:52px;gap:12px;padding:0 max(18px,calc((100% - 1100px)/2));border-bottom:1px solid var(--bike-line)}
+.bike-part-menu summary{gap:12px;padding:0;min-height:44px}
+.bike-part-menu strong,.bike-part-current strong{font-size:16px;font-weight:650}
+.bike-part-menu-hint{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:0 14px;border:1px solid var(--bike-accent);border-radius:8px;background:var(--bike-selected);color:var(--bike-selected-ink);font-size:12px;font-weight:650;white-space:nowrap}
+.bike-part-menu-hint .bike-ui-icon{width:16px;height:16px}
+.bike-part-menu summary:hover .bike-part-menu-hint{color:var(--bike-ink);background:var(--bike-raised)}
+.bike-part-picker{padding:8px;gap:6px;border:1px solid var(--bike-line);background:var(--bike-field);box-shadow:0 12px 24px #0004}
+.bike-garage .bike-part-picker button{background:transparent;font-size:12px}
+.bike-garage [data-bike-sheet-close]{width:auto;min-width:70px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--bike-muted);gap:5px}
+.bike-garage [data-bike-sheet-close] span{font-size:12px;font-weight:600}
+.bike-garage [data-bike-sheet-close] .bike-ui-icon{width:16px;height:16px}
+.bike-control-scroll{padding:16px max(18px,calc((100% - 1100px)/2));scrollbar-width:thin;scrollbar-color:var(--bike-line) transparent}
+.bike-control-scroll>.bike-colour-section,.bike-control-scroll>.bike-style-options,.bike-control-scroll>.bike-finishes{margin:0 0 16px;padding:0;border:0;border-radius:0;background:none}
+.bike-garage .bike-eyebrow{font:600 10px/1.4 'Barlow',sans-serif;letter-spacing:1.3px}
+.bike-colour-heading{margin-bottom:5px}
+.bike-colour-name{font-size:11px;color:var(--bike-muted)}
+.bike-palette{display:grid;grid-template-columns:repeat(6,44px);gap:2px 6px;justify-content:start}
+.bike-garage .bike-swatch{position:relative;isolation:isolate;min-width:44px;width:44px;max-width:44px;height:44px;padding:0;border:1px solid transparent;border-radius:9px;background:transparent;box-shadow:none}
+.bike-garage .bike-swatch::before{content:"";position:absolute;inset:6px;border-radius:6px;background:var(--swatch);box-shadow:inset 0 0 0 1px #ffffff24;z-index:-1}
+.bike-garage .bike-swatch:hover:not(:disabled){background:var(--bike-raised);border-color:var(--bike-line)}
+.bike-garage .bike-swatch[aria-pressed=true]{outline:none;border-color:var(--bike-accent);background:var(--bike-raised);box-shadow:none}
+.bike-garage .bike-swatch:focus-visible{outline:2px solid var(--bike-focus);outline-offset:2px}
+.bike-swatch span{width:18px;height:18px;font-size:11px;background:#15212be0}
+.bike-custom-colour{margin:7px 0 0;padding:0;border:0;justify-content:flex-start;gap:12px;font-size:12px}
+.bike-garage .bike-custom-colour input{flex:0 0 44px;min-width:44px;width:44px;height:44px;padding:7px;border:1px solid var(--bike-line);background:transparent}
+.bike-finishes>div{display:flex;flex-wrap:wrap;gap:6px;max-width:none;margin-top:10px}
+.bike-garage .bike-finishes button{flex:0 0 auto;flex-direction:row;gap:8px;min-height:44px;padding:7px 10px;background:transparent;border:1px solid var(--bike-line);border-radius:7px;font-size:12px;font-weight:500}
+.bike-finishes .bike-finish-sample{width:20px;height:20px;border-radius:4px;flex:none;border:1px solid #ffffff20}
+.bike-garage .bike-finishes button[aria-pressed=true],.bike-garage .bike-style-options button[aria-pressed=true],.bike-garage .bike-part-picker button[aria-pressed=true]{background:var(--bike-selected);border-color:var(--bike-accent);color:var(--bike-selected-ink);box-shadow:none}
+.bike-style-options>div{justify-content:flex-start;margin-top:10px;gap:6px}
+.bike-garage .bike-style-options button{flex:0 1 auto;min-height:44px;padding:8px 13px;border-radius:7px;background:transparent;font-size:12px;font-weight:500}
+.bike-control-tip{font-size:11px;line-height:1.5;margin:8px 0;color:var(--bike-muted)}
+.bike-edit-tools{gap:0;padding:3px;background:#f7f9fbeF;border:1px solid #c9d0d8;border-radius:10px;box-shadow:0 2px 8px #17202d0d}
+.bike-garage .bike-edit-tools button,.bike-garage .bike-camera-menu>summary{background:transparent;border-color:transparent;border-radius:6px}
+.bike-garage .bike-edit-tools button:hover:not(:disabled),.bike-garage .bike-camera-menu>summary:hover{background:#e5e9ee}
+.bike-garage .bike-stage-top [data-bike-new]{background:#f7f9fbef;border-color:#c9d0d8;border-radius:8px;font-weight:600}
+.bike-garage .bike-stage-bottom [data-bike-preview]{background:#202c37;color:#fff;border-color:#202c37;border-radius:10px;box-shadow:0 3px 10px #17202d24}
+.bike-garage .bike-stage-bottom [data-bike-preview]:hover{background:#344454;color:#fff}
+.bike-save-bar{padding:4px 2px 0}
+.bike-garage .bike-name-field input{border-radius:6px;font-size:16px}
+.bike-garage .bike-save-copy{background:transparent;border-color:transparent}
+.bike-garage .bike-primary{border-radius:8px;font-weight:650;box-shadow:none}
+.bike-save-status{color:var(--bike-muted)}
+@media(min-width:900px) and (min-height:501px){
+ .bike-options-sheet{height:min(230px,calc(var(--bike-workspace-height,700px)*.31));max-height:min(230px,calc(var(--bike-workspace-height,700px)*.31))}
+ .bike-sheet-heading{flex-basis:48px;padding:0 20px}
+ .bike-control-scroll{padding:12px 20px}
+ .bike-control-scroll:has(>.bike-finishes){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-content:start;align-items:start;gap:10px 24px}
+ .bike-control-scroll:has(>.bike-finishes)>*{grid-column:2;margin-bottom:0}
+ .bike-control-scroll:has(>.bike-finishes)>.bike-colour-section{grid-column:1;grid-row:1/5;border-right:1px solid var(--bike-line);padding-right:20px}
+ .bike-control-scroll:has(>.bike-finishes):not(:has(>.bike-colour-section))>.bike-finishes{grid-column:1;grid-row:1/4}
+ .bike-palette{grid-template-columns:repeat(6,44px)}
+ .bike-control-scroll .bike-custom-colour{margin-top:2px}
+}
+@container(min-width:1080px){
+ .bike-control-scroll:has(>.bike-finishes){grid-template-columns:minmax(294px,1fr) minmax(0,1.2fr) minmax(0,1fr);gap:10px 24px}
+ .bike-control-scroll:has(>.bike-finishes)>.bike-finishes{grid-column:2;grid-row:1/3}
+ .bike-control-scroll:has(>.bike-finishes)>.bike-style-options{grid-column:3}
+ .bike-control-scroll:has(>.bike-finishes)>.bike-control-tip{grid-column:2/4}
+}
+@media(max-width:600px){
+ .bike-control-navigation{padding:5px 6px}
+ .bike-part-tabs{gap:2px}
+ .bike-garage .bike-part-tabs button{flex-direction:column;gap:3px;font-size:10px;min-height:50px;padding:5px 2px}
+ .bike-part-tabs .bike-ui-icon{width:18px;height:18px}
+ .bike-sheet-heading{padding:0 12px;gap:4px;flex-basis:48px}
+ .bike-control-scroll{padding:12px}
+ .bike-garage .bike-eyebrow{font-size:9px}
+ .bike-edit-tools{padding:0;gap:0;top:8px;left:8px}
+ .bike-garage .bike-stage-top [data-bike-new]{max-width:88px}
+ .bike-part-picker{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .bike-save-bar{padding-top:0}
+ .bike-garage .bike-name-field input{font-size:16px}
+}
+@media(max-width:370px){.bike-palette{gap:2px}.bike-part-menu-hint{padding:0 5px;font-size:11px}.bike-garage [data-bike-sheet-close]{min-width:54px;padding:0 4px}}
+@media(max-height:500px) and (orientation:landscape){
+ .bike-garage[data-controls-open=true] .bike-options-sheet{height:auto;max-height:none}
+ .bike-sheet-heading{padding:0 10px}
+ .bike-control-scroll{padding:10px}
+ .bike-control-navigation{padding:4px}
+ .bike-garage .bike-part-tabs button{flex-direction:row;min-height:44px;padding:4px;font-size:10px}
+ .bike-palette{gap:2px}
+}
+
+.bike-saved-art [data-bike-thumbnail]{display:grid;place-items:center;aspect-ratio:3/2;color:#334155;font-size:13px}
