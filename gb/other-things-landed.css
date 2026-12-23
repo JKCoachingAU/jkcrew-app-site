@@ -109,7 +109,7 @@ body[data-theme="light"] #app .other-landed-panel input,[data-theme="light"] .ot
 
 /* Rider discovery card. The native disclosure and review workflow stay intact. */
 #app .other-landed-panel.other-landed-panel--rider{padding:0;border:1px solid #42cbb950;border-radius:18px;background:linear-gradient(118deg,#102b2b 0%,#101d27 52%,#231b36 100%);box-shadow:0 10px 28px #00000024;isolation:isolate}
-#app .other-landed-panel--rider::before{content:"";position:absolute;inset:0 0 auto;width:100%;height:2px;background:linear-gradient(90deg,#20e3c3,#5caeef 54%,#ad7cf4);pointer-events:none}
+#app .other-landed-panel--rider::before{content:"";position:absolute;inset:0 0 auto;width:100%;height:2px;background:linear-gradient(90deg,#12dff1,#5caeef 54%,#ad7cf4);pointer-events:none}
 .other-landed-panel--rider>summary{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr) 30px;align-items:center;gap:14px;padding:18px 20px;min-height:108px;overflow:hidden;-webkit-tap-highlight-color:transparent}
 .other-landed-panel--rider>summary::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(110deg,transparent 32%,#a8ffeb0e 46%,#d7c1ff16 50%,transparent 64%);transform:translateX(-115%);pointer-events:none;animation:other-landed-shimmer 1.4s .3s ease-out 1 both}
 .other-landed-panel--rider>summary:focus-visible{outline-offset:-5px;border-radius:16px}
