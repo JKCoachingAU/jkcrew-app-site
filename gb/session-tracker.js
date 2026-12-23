@@ -190,7 +190,11 @@
     function closeEditor(force=false) {
       if(!editor) return true;
       if(!force && (editor.saving||editor.adding)) return false;
-      if(!force && dirty()&&!window.confirm("Discard your unsaved session changes?")) return false;
+      if(!force && dirty()){
+        const current=editor;
+        if(!window.jkcConfirm){ if(!window.confirm("Discard your unsaved session changes?")) return false; }
+        else { window.jkcConfirm("Your session changes haven't been saved.",{title:"Discard changes?",confirmLabel:"Discard",cancelLabel:"Keep editing",danger:true}).then(yes=>{if(yes&&editor===current)closeEditor(true);}); return false; }
+      }
       dialog.close();dialog.innerHTML="";editor=null;
       if(focusBack?.isConnected) focusBack.focus();
       return true;
@@ -256,7 +260,8 @@
     }
     async function archiveSession() {
       if(!active()||!allowed||!editor?.saved||editor.saving||editor.adding) return;
-      if(!window.confirm("Remove this session from the tracker? You can undo this after removing it."))return;
+      if(!await (window.jkcConfirm?window.jkcConfirm("You can undo this straight after removing it.",{title:"Remove this session?",confirmLabel:"Remove session",danger:true}):Promise.resolve(window.confirm("Remove this session from the tracker? You can undo this after removing it."))))return;
+      if(!active()||!editor?.saved||editor.saving||editor.adding) return;
       const current=editor;current.saving=true;current.error="";editorState();
       try {
         const saved=await request(()=>config.archive({...current.draft},true));

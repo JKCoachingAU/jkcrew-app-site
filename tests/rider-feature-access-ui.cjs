@@ -112,6 +112,7 @@ if (screenshotDir) fs.mkdirSync(screenshotDir, { recursive: true });
       window.navNotificationBadge = () => '';
       window.athleteNav = [['home', 'Home'], ['session', 'Session'], ['challenges', 'Challenges'], ['contests', 'Contests'], ['board', 'Board'], ['profile', 'Profile']];
       window.parentNav = [['home', 'Home'], ['parentWeek', 'This week'], ['profile', 'Profile']];
+      window.reviewWaitingBadgeHtml = () => ''; window.refreshReviewWaitingCount = async () => {}; window.setReviewWaitingCount = () => {};
       window.coachNav = [['command', 'Command'], ['crew', 'Riders']];
       window.coachNavGroups = [{ id: 'crew', label: 'Riders', icon: '●', links: [['crew', 'Students']] }];
       window.setupRealtimeSync = async () => {};

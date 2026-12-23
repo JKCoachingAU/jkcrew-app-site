@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.236";
+const RELEASE_VERSION = "2.14.237";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -564,18 +564,18 @@ const coachNav = [
   ["command", "Command"],
   ["sessionViewer", "Session"],
   ["crew", "Riders"],
-  ["teams", "Teams"],
+  ["videoReviews", "Reviews"],
   ["battleViewer", "Challenges"],
-  ["coachTools", "Coach Tools"],
+  ["coachTools", "Tools"],
   ["more", "More"],
 ];
 const coachNavGroups = [
   { id: "command", label: "Command", icon: "◇", links: [["command", "Dashboard"]] },
   { id: "sessionViewer", label: "Session", icon: "●", links: [["sessionViewer", "Session Viewer"]] },
-  { id: "crew", label: "Riders", icon: "✦", links: [["crew", "Students"], ["student", "Rider Profiles"]] },
-  { id: "teams", label: "Teams", icon: "♢", links: [["teams", "Teams"]] },
+  { id: "crew", label: "Riders", icon: "✦", links: [["crew", "Students"], ["student", "Rider Profiles"], ["teams", "Teams"]] },
+  { id: "videoReviews", label: "Reviews", icon: "▣", links: [["videoReviews", "Video Reviews"]] },
   { id: "battleViewer", label: "Challenges", icon: "⚡", links: [["battleViewer", "Battles & Challenges"]] },
-  { id: "coachTools", label: "Coach Tools", icon: "▤", links: [["coachTools", "Tools Hub"], ["sessionTracker", "Session Tracker"], ["planner", "Sheet Scheduler"], ["videoReviews", "Video Reviews"], ["tricktionary", "Tricktionary"], ["contests", "Events & Runs"], ["uciTracker", "Road to LA28"], ["uciSchedule", "UCI 2027 Schedule"], ["pastEvents", "Past Events"]] },
+  { id: "coachTools", label: "Coach Tools", icon: "▤", links: [["coachTools", "Tools Hub"], ["sessionTracker", "Session Tracker"], ["planner", "Sheet Scheduler"], ["tricktionary", "Tricktionary"], ["contests", "Events & Runs"], ["uciTracker", "Road to LA28"], ["uciSchedule", "UCI 2027 Schedule"], ["pastEvents", "Past Events"]] },
   { id: "more", label: "More", icon: "●", links: [["more", "More Hub"], ["bikeGarage", "Bike Garage"], ["adminRecords", "Admin & Records"], ["parents", "Parents"], ["board", "Board"], ["profile", "Profile"]] },
 ];
 const parentNav = [
@@ -591,9 +591,9 @@ const parentNav = [
 function coachPrimaryView(view = "") {
   if (view === "sessionViewer") return "sessionViewer";
   if (view === "battleViewer") return "battleViewer";
-  if (view === "teams") return "teams";
-  if (["crew", "student", "studentPreview", "parentPreview", "recovery"].includes(view)) return "crew";
-  if (["coachTools", "sessionTracker", "planner", "videoReviews", "tricktionary", "contests", "uciSchedule", "uciTracker", "pastEvents"].includes(view)) return "coachTools";
+  if (view === "videoReviews") return "videoReviews";
+  if (["crew", "student", "studentPreview", "parentPreview", "recovery", "teams"].includes(view)) return "crew";
+  if (["coachTools", "sessionTracker", "planner", "tricktionary", "contests", "uciSchedule", "uciTracker", "pastEvents"].includes(view)) return "coachTools";
   if (["more", "bikeGarage", "shredZone", "jkcYard", "trickTracker", "adminRecords", "parents", "board", "profile", "publicProfile"].includes(view)) return "more";
   return "command";
 }
@@ -1301,11 +1301,55 @@ async function updateNotificationSoundPreference(event) {
 
 function notify(message, type = "ok") {
   toast.textContent = message;
-  toast.className = `toast show ${type === "error" ? "error" : ""}`;
+  toast.className = `toast show ${type === "error" ? "error" : type === "warn" ? "warn" : "ok"}`;
   playNotificationSound(type === "error" ? "error" : "update");
   clearTimeout(notify.timeout);
   notify.timeout = setTimeout(() => { toast.className = "toast"; }, 3600);
 }
+
+// One JKC-styled sheet for every "are you sure?" moment, instead of the browser's own box.
+// Resolves true/false. Only one can be open: a second request while one is showing answers false.
+let jkcConfirmOpen = false;
+function jkcConfirm(message, options = {}) {
+  const { title = "Are you sure?", confirmLabel = "Confirm", cancelLabel = "Cancel", danger = false, alertOnly = false } = options;
+  if (typeof HTMLDialogElement !== "function" || typeof document.createElement("dialog").showModal !== "function") {
+    if (alertOnly) { window.alert(message); return Promise.resolve(true); }
+    return Promise.resolve(window.confirm(message));
+  }
+  if (jkcConfirmOpen) return Promise.resolve(false);
+  jkcConfirmOpen = true;
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = `jkc-confirm${danger ? " is-danger" : ""}`;
+    dialog.setAttribute("aria-labelledby", "jkc-confirm-title");
+    dialog.setAttribute("aria-describedby", "jkc-confirm-message");
+    dialog.innerHTML = `<form method="dialog" class="jkc-confirm-card">
+      <span class="jkc-confirm-mark" aria-hidden="true">${alertOnly ? "i" : danger ? "!" : "?"}</span>
+      <h2 id="jkc-confirm-title">${escapeHtml(title)}</h2>
+      <p id="jkc-confirm-message">${escapeHtml(message)}</p>
+      <div class="jkc-confirm-actions">
+        ${alertOnly ? "" : `<button type="submit" value="cancel" class="jkc-confirm-cancel">${escapeHtml(cancelLabel)}</button>`}
+        <button type="submit" value="ok" class="jkc-confirm-ok">${escapeHtml(alertOnly ? "Got it" : confirmLabel)}</button>
+      </div>
+    </form>`;
+    let settled = false;
+    const finish = (answer) => {
+      if (settled) return;
+      settled = true;
+      jkcConfirmOpen = false;
+      dialog.remove();
+      resolve(answer);
+    };
+    dialog.addEventListener("close", () => finish(dialog.returnValue === "ok"));
+    dialog.addEventListener("cancel", () => { dialog.returnValue = "cancel"; });
+    dialog.addEventListener("click", (event) => { if (event.target === dialog && !alertOnly) dialog.close("cancel"); });
+    document.body.append(dialog);
+    try { dialog.showModal(); } catch { finish(alertOnly ? true : window.confirm(message)); return; }
+    // Destructive sheets start on Cancel so a stray Enter can't delete anything.
+    dialog.querySelector(danger ? ".jkc-confirm-cancel" : ".jkc-confirm-ok")?.focus();
+  });
+}
+window.jkcConfirm = jkcConfirm;
 
 function showUndoToast(message, undoAction) {
   clearTimeout(notify.timeout);
@@ -1489,16 +1533,16 @@ async function installApp() {
   }
 
   if (isIos()) {
-    window.alert("To install JK Coaching: tap the Share button, then choose Add to Home Screen.");
+    void jkcConfirm("Tap the Share button, then choose Add to Home Screen.", { title: "Install JK Coaching", alertOnly: true });
     return;
   }
 
   if (isSafari()) {
-    window.alert("To install JK Coaching in Safari: choose File, then Add to Dock.");
+    void jkcConfirm("In Safari, choose File, then Add to Dock.", { title: "Install JK Coaching", alertOnly: true });
     return;
   }
 
-  window.alert("To install JK Coaching: open your browser menu and choose Install JK Coaching or Add to Home Screen.");
+  void jkcConfirm("Open your browser menu and choose Install JK Coaching or Add to Home Screen.", { title: "Install JK Coaching", alertOnly: true });
 }
 
 function loadingScreenCopy(view = state.view) {
@@ -2610,6 +2654,33 @@ async function handleAuth(event, mode) {
   } finally { restore(); }
 }
 
+// Clips waiting on a coach reply: a quiet count on the Reviews tab (not the red "unread" dot).
+function reviewWaitingBadgeHtml() {
+  const count = Number(state.videoReviewWaiting) || 0;
+  return count ? `<i class="nav-count-badge" data-review-waiting aria-label="${count} clip${count === 1 ? "" : "s"} waiting on a reply">${count > 99 ? "99+" : count}</i>` : "";
+}
+
+function setReviewWaitingCount(count) {
+  state.videoReviewWaiting = Math.max(0, Number(count) || 0);
+  document.querySelectorAll("[data-review-waiting]").forEach((badge) => badge.remove());
+  const badge = reviewWaitingBadgeHtml();
+  if (badge) document.querySelectorAll('.coach-shell .nav-btn[data-view="videoReviews"]').forEach((button) => button.insertAdjacentHTML("beforeend", badge));
+}
+
+async function refreshReviewWaitingCount() {
+  if (!isCoachRole(state.profile?.role) || !state.user?.id) return;
+  const userId = state.user.id, setupVersion = state.sessionSetupVersion;
+  try {
+    const roster = await getCoachRoster();
+    const ids = roster.map((athlete) => athlete.id);
+    if (!ids.length) return setReviewWaitingCount(0);
+    const { count, error } = await client.from("trick_help_requests").select("id", { count: "exact", head: true })
+      .in("athlete_id", ids).or("status.is.null,status.not.in.(replied,reviewed)");
+    if (error || state.user?.id !== userId || state.sessionSetupVersion !== setupVersion) return;
+    setReviewWaitingCount(count);
+  } catch { /* the badge is a convenience: never block the shell on it */ }
+}
+
 function navNotificationBadge(view) {
   const count = state.notificationUnread.filter((item) => notificationPrimaryView(item.view) === view).length;
   return count ? `<i class="nav-unread-badge" aria-label="${count} unread notification${count === 1 ? "" : "s"}">${count > 9 ? "9+" : count}</i>` : "";
@@ -2629,7 +2700,7 @@ function riderHasUciPoints(profile = state.profile, snapshot = window.JKCUciRank
 
 function primaryNavButtonHtml([id, label], recovery = false) {
   const navIcons = { home: "⌂", coaching: "▶", session: "↗", challenges: "⚡", battleViewer: "⚡", tricktionary: "+", contests: "🏆", uciTracker: "◎", crew: "✦", command: "◇", sessionViewer: "●", teams: "♢", sessionTracker: "□", coachTools: "▤", more: "•", planner: "▤", parents: "P", videoReviews: "▣", board: "#", profile: "●", notes: "✎", parentWeek: "✓", parentCoaching: "▣", parentCalendar: "□", parentMore: "•" };
-  return `<button class="nav-btn" type="button" data-view="${id}"${id === "uciTracker" ? ' aria-label="Road to LA28" title="Road to LA28"' : ""}><span class="nav-icon">${navIcons[id] || "•"}</span><span class="primary-nav-label">${label}</span>${recovery ? "" : navNotificationBadge(id)}</button>`;
+  return `<button class="nav-btn" type="button" data-view="${id}"${id === "uciTracker" ? ' aria-label="Road to LA28" title="Road to LA28"' : ""}><span class="nav-icon">${navIcons[id] || "•"}</span><span class="primary-nav-label">${label}</span>${recovery ? "" : navNotificationBadge(id)}${id === "videoReviews" && !recovery ? reviewWaitingBadgeHtml() : ""}</button>`;
 }
 
 function updateRiderUciNavigation() {
@@ -2671,9 +2742,9 @@ function renderShell() {
   const sidebarNavHtml = isCoachRole(role)
     ? coachNavGroups.filter((group) => group.id !== "teams" || state.profile.is_platform_owner).map((group) => `
         <details class="sidebar-nav-group" data-nav-group="${group.id}">
-          <summary class="nav-btn group-nav-btn" data-view="${group.id}"><span class="nav-icon">${group.icon}</span><span>${group.label}</span>${navNotificationBadge(group.id)}</summary>
+          <summary class="nav-btn group-nav-btn" data-view="${group.id}"><span class="nav-icon">${group.icon}</span><span>${group.label}</span>${navNotificationBadge(group.id)}${group.id === "videoReviews" ? reviewWaitingBadgeHtml() : ""}</summary>
           <div class="sidebar-subnav">
-            ${group.links.map(([id, label]) => `<button class="nav-sub-btn" type="button" data-view="${id}">${escapeHtml(label)}</button>`).join("")}
+            ${group.links.filter(([id]) => id !== "teams" || state.profile.is_platform_owner).map(([id, label]) => `<button class="nav-sub-btn" type="button" data-view="${id}">${escapeHtml(label)}</button>`).join("")}
           </div>
         </details>`).join("")
     : bottomNavHtml;
@@ -2711,6 +2782,7 @@ function renderShell() {
   document.querySelector("#notification-centre-bell")?.addEventListener("click", showNotificationDrawer);
   if (recovery) document.querySelector("#sign-out")?.addEventListener("click", signOutCurrentDevice);
   setSyncStatus();
+  if (isCoachRole(role) && !recovery) void refreshReviewWaitingCount();
   void loadRiderUciNavigation();
   if (!recovery && !riderFeaturesDisabled() && !riderFeatureAccessUnknown()) {
     const userId = state.user?.id, setupVersion = state.sessionSetupVersion;
@@ -3274,9 +3346,9 @@ async function navigate(view, options = {}) {
   if (state.profile?.role === "athlete" && view !== "home" && (riderFeaturesDisabled() || riderFeatureAccessUnknown())) return showRiderAccessMessage();
   const previousView = state.view;
   if (state.uciTrackerMount?.hasUnsavedChanges() && !riderRecoveryActive()
-      && !window.confirm("You have unsaved event or result changes. Leave this page and discard them?")) return;
+      && !await jkcConfirm("Your event or result changes haven't been saved.", { title: "Leave without saving?", confirmLabel: "Discard changes", cancelLabel: "Stay here", danger: true })) return;
   if (state.sessionTrackerMount?.hasUnsavedChanges()
-      && !window.confirm("You have unsaved session changes. Leave this page and discard them?")) return;
+      && !await jkcConfirm("Your session changes haven't been saved.", { title: "Leave without saving?", confirmLabel: "Discard changes", cancelLabel: "Stay here", danger: true })) return;
   if (liveRun && view !== "contests" && !await leaveLiveRun()) return;
   if (state.user?.id !== viewerId || state.sessionSetupVersion !== setupVersion) return;
   if (view !== previousView) dismissDailyFinishForNavigation();
@@ -3285,10 +3357,11 @@ async function navigate(view, options = {}) {
     const hasActiveCapture = Boolean(state.videoReviewRecording || state.videoReviewRecordingStarting);
     const hasUnsentReview = state.videoReviewRecordedReplies.size > 0;
     if (hasActiveCapture || hasUnsentReview) {
-      const leaveReview = window.confirm(hasActiveCapture
-        ? "A review is being recorded. Leave this page and discard it?"
-        : "You have an unsent recorded review. Leave this page and discard it?");
+      const leaveReview = await jkcConfirm(hasActiveCapture
+        ? "A review is being recorded. Leaving now throws it away."
+        : "You have a recorded review that hasn't been sent. Leaving now throws it away.", { title: "Leave this review?", confirmLabel: "Discard review", cancelLabel: "Stay here", danger: true });
       if (!leaveReview) return;
+      if (state.user?.id !== viewerId || state.sessionSetupVersion !== setupVersion) return;
       discardCoachReviewRecording();
       [...state.videoReviewRecordedReplies.keys()].forEach(clearCoachRecordedReply);
     }
@@ -5059,7 +5132,7 @@ async function addCoachGroup() {
 
 async function removeCoachGroup(groupId) {
   if (!isCustomCoachGroup(groupId)) return;
-  if (!window.confirm(`Remove "${coachGroupLabel(groupId)}"? It has no riders in it.`)) return;
+  if (!await jkcConfirm("It has no riders in it.", { title: `Remove "${coachGroupLabel(groupId)}"?`, confirmLabel: "Remove group", danger: true })) return;
   const { data, error } = await withTimeout(client.rpc("remove_my_team_group", { p_group: groupId }), "Remove group", 10000);
   if (error) return notify(messageFrom(error, "The group could not be removed."), "error");
   storeTeamGroups({ custom_groups: Array.isArray(data) ? data : [] });
@@ -5838,7 +5911,7 @@ function athleteHelpReviewRowHtml(request = {}, index = 0, unreadIds = new Set()
         ? ("Feedback from " + coachName() + "")
         : "Your private trick clip";
   return `<button type="button" class="coaching-review-row status-${status.key} ${index >= 6 ? "is-older" : ""}" data-athlete-review-open="${escapeHtml(request.id)}" data-review-group="${athleteHelpHasReply(request) ? "returned" : "waiting"}" data-review-order="${index}" aria-expanded="false" aria-controls="athlete-review-viewer-${escapeHtml(request.id)}" ${index >= 6 ? "hidden" : ""}>
-    <span class="coaching-review-thumb" aria-hidden="true"><span>▶</span></span>
+    <span class="coaching-review-thumb clip-thumb-host"${request.video_storage_path ? ` data-clip-thumb="${escapeHtml(request.video_storage_path)}"` : ""} aria-hidden="true"><span>▶</span></span>
     <span class="coaching-review-copy"><small>${dateLabel(request.created_at)} · PRIVATE REVIEW</small><strong>${escapeHtml(request.question || "Trick help request")}</strong><em>${escapeHtml(responseType)}</em></span>
     <span class="coaching-review-status status-${status.key}"><b>${escapeHtml(status.label)}</b><small>${escapeHtml(status.detail)}</small></span>
     <span class="coaching-review-arrow" aria-hidden="true">›</span>
@@ -7467,7 +7540,8 @@ function bindTricktionaryBoard({ athleteId, refresh, data, roster = [] }) {
       event.stopPropagation();
       if (dropInFlight) return;
       const entry = tricktionaryDragEntry(button.closest("[data-tricktionary-card]"));
-      if (!entry?.key || !window.confirm(`Delete ${entry.title} from the Tricktionary? Landed totals, points and training history will all be kept.`)) return;
+      if (!entry?.key || !await jkcConfirm("Landed totals, points and training history will all be kept.", { title: `Delete ${entry.title} from the Tricktionary?`, confirmLabel: "Delete trick", danger: true })) return;
+      if (dropInFlight) return;
       const viewState = captureTricktionaryViewState(board);
       dropInFlight = true;
       button.disabled = true;
@@ -8056,7 +8130,7 @@ async function forfeitWeeklyRiderBattle(event) {
   const button = event.currentTarget;
   const rewardPoints = Math.min(30, Math.max(1, Number(button.dataset.rewardPoints || 5)));
   const threeTeams = Number(button.dataset.teamCount) === 3;
-  if (!window.confirm(threeTeams ? `Your whole team will withdraw and lose its ${rewardPoints}-point stake if a winner is decided. The other sides keep competing. Forfeit?` : `Forfeit this battle? The other team will win and the ${rewardPoints} battle points will be split using the normal battle rules.`)) return;
+  if (!await jkcConfirm(threeTeams ? `Your whole team will withdraw and lose its ${rewardPoints}-point stake if a winner is decided. The other sides keep competing.` : `The other team will win and the ${rewardPoints} battle points will be split using the normal battle rules.`, { title: "Forfeit this battle?", confirmLabel: "Forfeit", cancelLabel: "Keep battling", danger: true })) return;
   const restoreButton = setButtonBusy(button, "Forfeiting...");
   const { data, error } = await client.rpc("forfeit_rider_battle", { p_battle_id: button.dataset.forfeitBattle });
   restoreButton();
@@ -8372,6 +8446,7 @@ async function renderAthleteCoaching() {
   document.querySelector("#view").innerHTML = `
     <div class="page-head coaching-page-head"><div><div class="eyebrow">Private coaching</div><h1>Get trick <span>help</span></h1><p>A clean private space for your clips, ${coachName()}'s video breakdowns and the one cue to take into your next session.</p></div><button class="secondary-btn" id="back-to-athlete-home" type="button">Back home</button></div>
     <div class="coaching-page-layout">${helpUploadSection(requests)}${athleteHelpReviewInboxHtml(requests, unreadIds)}</div>`;
+  void hydrateClipThumbs(document.querySelector("#view"));
   document.querySelector("#back-to-athlete-home")?.addEventListener("click", () => navigate("home"));
   bindHelpRequestForm();
   bindAthleteCoachingInbox(requests);
@@ -10754,7 +10829,7 @@ async function dismissBoardReport(event) {
 async function deleteBoardPost(event) {
   const button = event.currentTarget;
   const postId = button.dataset.boardDelete;
-  if (!window.confirm("Remove this message from JKCREW chat?")) return;
+  if (!await jkcConfirm("It will be removed from JKCREW chat for everyone.", { title: "Remove this message?", confirmLabel: "Remove", danger: true })) return;
   button.disabled = true;
   const { error } = await client.from("crew_posts").delete().eq("id", postId);
   if (error) { button.disabled = false; return notify(messageFrom(error), "error"); }
@@ -11835,7 +11910,8 @@ async function changeLiveRunCourse(eventId, source, loadPhoto = true) {
   const b = state.runBuilder;
   l.pendingCourseEvent = eventId;
   const changing = eventId !== b.contestItemId || source !== b.courseSource || loadPhoto;
-  if (changing && b.points?.length && !window.confirm("Change course and clear this route? Save the current run first if you want to keep it.")) { paintLiveRunControls(); return; }
+  if (changing && b.points?.length && !await jkcConfirm("This clears the route you've drawn. Save the current run first if you want to keep it.", { title: "Change course?", confirmLabel: "Change course", cancelLabel: "Keep this route", danger: true })) { if (liveRun === l) paintLiveRunControls(); return; }
+  if (liveRun !== l || state.runBuilder !== b) return;
   l.busy = true; l.workspaceError = ""; paintLiveRunControls();
   try {
     const course = eventId && source === "event" ? await getEventCoursePhoto(eventId) : null;
@@ -12136,7 +12212,8 @@ async function resolveSharedLiveRun(l, action) {
   const result = await sharedLiveRunRequest(l);
   if (liveRun !== l) return;
   if (action === "latest") {
-    if (!window.confirm("Replace your unsynced changes with the shared run?")) return;
+    if (!await jkcConfirm("Your unsynced changes will be replaced with the shared run.", { title: "Use the shared run?", confirmLabel: "Replace mine", cancelLabel: "Keep mine", danger: true })) return;
+    if (liveRun !== l) return;
     l.pending = null; l.conflict = null; l.unsynced = false;
     l.session = result.session; l.base = structuredClone(result.draft); l.sharedReady = true;
     document.activeElement?.blur(); paintSharedLiveRunDraft(result.draft,result.session);
@@ -12278,7 +12355,8 @@ async function leaveLiveRun() {
   if (!l) return true;
   const draft = liveRunSnapshot();
   const dirty = l.unsynced || liveRunFingerprint(draft) !== liveRunFingerprint(l.base);
-  if (dirty && !window.confirm("End the call? Unsynced edits will stay in this private draft.")) return false;
+  if (dirty && !await jkcConfirm("Unsynced edits will stay in this private draft.", { title: "End the call?", confirmLabel: "End call", cancelLabel: "Stay on call" })) return false;
+  if (liveRun !== l) return true;
   try {
     if (l.session.call_status && l.session.call_status !== "idle") {
       if (navigator.onLine) {
@@ -12299,7 +12377,7 @@ async function joinLiveRun(id, accept = false) {
   if (liveRunJoining) return;
   if (liveRun?.session.id === id) { await navigate("contests"); return; }
   if (liveRun && !await leaveLiveRun()) return;
-  if (state.runBuilder?.points?.length && !window.confirm("Open the shared run? Your current unshared draft has not been saved.")) return;
+  if (state.runBuilder?.points?.length && !await jkcConfirm("Your current unshared draft has not been saved.", { title: "Open the shared run?", confirmLabel: "Open shared run", cancelLabel: "Keep my draft", danger: true })) return;
   let clientId = crypto.randomUUID();
   try { clientId = sessionStorage.getItem(`jkcrew-call-client:${state.user.id}:${id}`) || clientId; } catch {}
   const userId = state.user.id, originView = state.view;
@@ -13021,7 +13099,7 @@ async function respondCoachRiderBattle(event) {
 async function setCoachBattleArchived(event) {
   const button = event.currentTarget;
   const archived = button.dataset.battleArchived === "true";
-  if (!archived && !window.confirm("Archive this finished battle? Its result, points and win/loss record will stay saved.")) return;
+  if (!archived && !await jkcConfirm("Its result, points and win/loss record will stay saved.", { title: "Archive this battle?", confirmLabel: "Archive" })) return;
   const restoreButton = setButtonBusy(button, archived ? "Restoring..." : "Archiving...");
   const { error } = await client.rpc("set_rider_battle_archived", { p_battle_id: button.dataset.archiveCoachBattle, p_archived: !archived });
   restoreButton();
@@ -13032,7 +13110,7 @@ async function setCoachBattleArchived(event) {
 
 async function deleteCoachBattle(event) {
   const button = event.currentTarget;
-  if (!window.confirm("Delete this battle? Any battle point transfer will also be removed. This cannot be undone from the app.")) return;
+  if (!await jkcConfirm("Any battle point transfer will also be removed. This cannot be undone from the app.", { title: "Delete this battle?", confirmLabel: "Delete battle", danger: true })) return;
   const restoreButton = setButtonBusy(button, "Deleting...");
   const { error } = await client.rpc("delete_rider_battle", { p_battle_id: button.dataset.deleteCoachBattle });
   restoreButton();
@@ -13744,6 +13822,7 @@ async function renderCoachMore() {
     <section class="coach-hub-grid">
       ${coachHubCard("bikeGarage", "Bike Garage", "Design a custom BMX and save your favourites", "✳")}
       ${coachHubCard("adminRecords", "Admin & Records", "Attendance, payments, injuries and rider records", "▦")}
+      ${state.profile?.is_platform_owner ? coachHubCard("teams", "Teams", "Coach teams and approvals", "♢") : ""}
       ${coachHubCard("parents", "Parents", "Linked parent viewer accounts", "P")}
       ${coachHubCard("board", "Board", "Full weekly and all-time leaderboard", "#")}
       ${coachHubCard("profile", "Profile", "Account settings, theme and password", "●")}
@@ -17877,7 +17956,7 @@ async function editCoachTeamLevels(teamId, currentLevels) {
 }
 
 async function archiveCoachTeam(teamId) {
-  if (!window.confirm("Archive this team? Students must be moved to another active team first.")) return;
+  if (!await jkcConfirm("Students must be moved to another active team first.", { title: "Archive this team?", confirmLabel: "Archive team" })) return;
   const { error } = await client.from("coach_teams").update({ status: "archived", updated_at: new Date().toISOString() }).eq("id", teamId).eq("coach_id", state.user.id);
   if (error) return notify(messageFrom(error), "error");
   notify("Team archived.");
@@ -19459,7 +19538,7 @@ async function clearRunBuilder() {
 async function editRunPlan(event) {
   const button = event.currentTarget;
   if (button.disabled) return;
-  if (!liveRun && state.runBuilder?.points?.length && !window.confirm("Your current run has unsaved changes. Open this saved run instead?")) return;
+  if (!liveRun && state.runBuilder?.points?.length && !await jkcConfirm("Your current run has unsaved changes.", { title: "Open this saved run instead?", confirmLabel: "Open saved run", cancelLabel: "Keep editing", danger: true })) return;
   if (liveRun && !await leaveLiveRun()) return;
   const restore = setButtonBusy(button, "Opening run…");
   const userId = state.user.id;
@@ -19962,15 +20041,75 @@ function videoReviewTimeLabel(seconds = 0) {
   return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
+// "Waiting 3 days" reads faster than a date when the coach is clearing a queue.
+function clipWaitingLabel(createdAt, now = Date.now()) {
+  const ms = now - new Date(createdAt).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "Just in";
+  const hours = Math.floor(ms / 3600000);
+  if (hours < 1) return "Just in";
+  if (hours < 24) return `Waiting ${hours} hr${hours === 1 ? "" : "s"}`;
+  const days = Math.floor(hours / 24);
+  return `Waiting ${days} day${days === 1 ? "" : "s"}`;
+}
+
+function clipThumbHtml(path = "", extraClass = "") {
+  return `<span class="clip-thumb ${extraClass}"${path ? ` data-clip-thumb="${escapeHtml(path)}"` : ""} aria-hidden="true"><i>▶</i></span>`;
+}
+
+// Fill clip thumbnails with the first frame of each private clip. One signed-URL call covers
+// the whole list, and each video only loads its metadata.
+const clipThumbUrls = new Map();
+async function hydrateClipThumbs(root = document) {
+  const slots = [...root.querySelectorAll("[data-clip-thumb]:not([data-clip-thumb-ready])")].slice(0, 30);
+  if (!slots.length || !state.user?.id) return;
+  const userId = state.user.id, now = Date.now();
+  const maxAge = (HELP_VIDEO_SIGNED_URL_SECONDS - 60) * 1000;
+  const missing = [...new Set(slots.map((slot) => slot.dataset.clipThumb))].filter((path) => {
+    const cached = clipThumbUrls.get(path);
+    return !(cached && cached.userId === userId && now - cached.at < maxAge);
+  });
+  if (missing.length) {
+    try {
+      const { data, error } = await client.storage.from(TRICK_HELP_VIDEO_BUCKET).createSignedUrls(missing, HELP_VIDEO_SIGNED_URL_SECONDS);
+      if (error) throw error;
+      (data || []).forEach((row, index) => { if (row?.signedUrl) clipThumbUrls.set(row.path || missing[index], { url: row.signedUrl, at: now, userId }); });
+    } catch { return; }
+  }
+  if (state.user?.id !== userId) return;
+  const paint = (slot) => {
+    if (!slot.isConnected || slot.dataset.clipThumbReady) return;
+    const cached = clipThumbUrls.get(slot.dataset.clipThumb);
+    if (!cached || cached.userId !== userId) return;
+    slot.dataset.clipThumbReady = "1";
+    const video = document.createElement("video");
+    video.muted = true; video.playsInline = true; video.preload = "metadata"; video.tabIndex = -1;
+    video.setAttribute("playsinline", ""); video.setAttribute("muted", ""); video.disablePictureInPicture = true;
+    video.addEventListener("loadeddata", () => slot.classList.add("has-frame"), { once: true });
+    video.addEventListener("error", () => video.remove(), { once: true });
+    video.src = `${cached.url}#t=0.1`;
+    slot.prepend(video);
+  };
+  if (typeof IntersectionObserver !== "function") return slots.forEach(paint);
+  const observer = new IntersectionObserver((entries) => entries.forEach((entry) => {
+    if (!entry.isIntersecting) return;
+    observer.unobserve(entry.target);
+    paint(entry.target);
+  }), { rootMargin: "200px" });
+  slots.forEach((slot) => observer.observe(slot));
+}
+
 function coachReviewQueueItemHtml(request) {
   const athlete = request.athlete || { display_name: "Unknown rider", avatar: null };
   const status = request.status || "open";
   const active = state.videoReviewActiveRequestId === request.id;
-  return `<button class="coach-review-queue-item ${active ? "active" : ""}" type="button" data-open-video-review="${request.id}" aria-pressed="${active}">
-    <i class="coach-review-queue-rail" aria-hidden="true"></i>
-    ${avatarHtml(athlete)}
-    <span><strong>${escapeHtml(athlete.display_name)}</strong><small>${escapeHtml(request.question || "Video review")}</small><em>${dateLabel(request.created_at)} · ${videoSizeLabel(request.video_size_bytes)}</em></span>
-    <b class="coach-review-status status-${escapeHtml(status)}">${state.videoReviewRecordedReplies?.has(request.id) ? "Unsent recording" : escapeHtml(status === "open" ? "New" : status)}</b>
+  const waiting = !["replied", "reviewed"].includes(status);
+  const overdue = waiting && Date.now() - new Date(request.created_at).getTime() > 3 * 86400000;
+  const when = waiting ? clipWaitingLabel(request.created_at) : `${status === "reviewed" ? "Completed" : "Replied"} ${dateLabel(request.replied_at || request.created_at)}`;
+  const chip = state.videoReviewRecordedReplies?.has(request.id) ? "Unsent recording" : waiting ? "New" : status === "reviewed" ? "Done" : "Replied";
+  return `<button class="coach-review-queue-item has-thumb ${active ? "active" : ""} ${overdue ? "is-overdue" : ""}" type="button" data-open-video-review="${request.id}" aria-pressed="${active}">
+    ${clipThumbHtml(request.video_storage_path)}
+    <span class="coach-review-queue-copy"><strong>${escapeHtml(athlete.display_name)}</strong><small>${escapeHtml(request.question || "Video review")}</small><em>${escapeHtml(when)}</em></span>
+    <b class="coach-review-status status-${escapeHtml(status)}">${escapeHtml(chip)}</b>
   </button>`;
 }
 
@@ -20088,7 +20227,7 @@ function coachReviewWorkspaceHtml(request) {
       <aside class="coach-review-feedback">
         <button class="coach-review-sheet-close" type="button" data-review-close-sheet aria-label="Back to the video">✕</button>
         <h3>Feedback for ${escapeHtml(athleteFirstName)}</h3>
-        ${recordedReply ? `<div class="coach-review-sheet-recording"><video src="${escapeHtml(recordedReply.url)}" controls playsinline preload="metadata"></video><div><strong>Your recorded review</strong><small>${videoReviewTimeLabel(recordedReply.durationSeconds)} · ${videoSizeLabel(recordedReply.file?.size)}</small><span><button class="secondary-btn compact-btn" type="button" data-review-sheet-save="${request.id}">Save video</button><button class="secondary-btn compact-btn" type="button" data-review-sheet-rerecord>Record again</button><button class="secondary-btn compact-btn" type="button" data-review-sheet-remove="${request.id}">Delete</button></span></div></div>` : ""}
+        ${recordedReply ? `<div class="coach-review-sheet-recording"><video src="${escapeHtml(recordedReply.url)}" controls playsinline preload="metadata"></video><div><strong>Your recorded review</strong><small>${videoReviewTimeLabel(recordedReply.durationSeconds)} · ${videoSizeLabel(recordedReply.file?.size)}</small><span class="coach-review-recording-actions"><button class="review-quiet-btn" type="button" data-review-sheet-rerecord>Record again</button><button class="review-icon-btn" type="button" data-review-sheet-save="${request.id}" aria-label="Save video to this device" title="Save video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg></button><button class="review-icon-btn is-danger" type="button" data-review-sheet-remove="${request.id}" aria-label="Delete this recording" title="Delete recording"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2m-7 0 1 12h8l1-12M10 11v5m4-5v5"/></svg></button></span></div></div>` : ""}
         ${savedReply}
         <form class="reply-form" data-help-reply="${request.id}">
           <div class="field coach-review-subject-field"><label for="central-subject-${request.id}">Subject</label><input id="central-subject-${request.id}" name="subject" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Barspin timing"></div>
@@ -20096,7 +20235,7 @@ function coachReviewWorkspaceHtml(request) {
           <details class="coach-review-alt-reply"><summary>${recordedReply ? "Replace recorded review" : "Attach a separate reply video"}</summary><div class="field"><label for="central-reply-video-${request.id}">Video file</label><input id="central-reply-video-${request.id}" name="video" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,video/*"><small>${recordedReply ? "Your studio recording is ready. A file selected here will replace it." : "Optional · up to 50 MB."}</small></div></details>
           <button class="primary-btn wide coach-review-send" type="submit">${recordedReply ? `Send review to ${escapeHtml(athleteFirstName)} →` : `Send feedback to ${escapeHtml(athleteFirstName)} →`}</button>
         </form>
-        <button class="secondary-btn wide coach-review-complete" type="button" data-mark-help-reviewed="${request.id}" ${reviewed ? "disabled" : ""}>${reviewed ? "✓ Review completed" : "Archive as complete"}</button>
+        <button class="coach-review-complete review-text-btn" type="button" data-mark-help-reviewed="${request.id}" ${reviewed ? "disabled" : ""}>${reviewed ? "✓ Review completed" : "No reply needed · mark as done"}</button>
       </aside>
     </div>
   </section>`;
@@ -21376,6 +21515,9 @@ async function renderVideoReviews() {
     return statusMatch && riderMatch && (!search || haystack.includes(search));
   });
   const newCount = requests.filter((request) => !["replied", "reviewed"].includes(request.status || "new")).length;
+  setReviewWaitingCount(newCount);
+  // Clearing a queue: the clip that has waited longest comes first.
+  if (state.videoReviewStatus === "new") filtered.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
   // The page is the list of clips. A clip only opens (as the full-screen studio) when the coach taps it.
   if (!requests.some((request) => request.id === state.videoReviewActiveRequestId)) state.videoReviewActiveRequestId = "";
   if (previousActiveRequestId && previousActiveRequestId !== state.videoReviewActiveRequestId) releaseVideoReviewMedia(previousActiveRequestId);
@@ -21394,6 +21536,7 @@ async function renderVideoReviews() {
       <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>${state.videoReviewStatus === "new" ? "Waiting on you" : "Clips"}</span><strong>Tap a clip to review</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}<div class="coach-review-queue-list">${filtered.length ? filtered.map(coachReviewQueueItemHtml).join("") : `<div class="empty compact-empty">${state.videoReviewStatus === "new" ? "All caught up. Nothing is waiting on a reply." : "No videos match those filters."}</div>`}</div></aside>
       <div class="coach-review-active">${activeReviewHtml}</div>
     </section>`;
+  void hydrateClipThumbs(document.querySelector("#video-review-queue"));
   document.querySelector("[data-review-return-run]")?.addEventListener("click", async () => {
     if (state.runVideoReviewReturn !== runReturn || state.runBuilder !== runReturn.builder) return;
     await navigate(runReturn.view);

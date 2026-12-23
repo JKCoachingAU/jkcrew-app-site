@@ -358,7 +358,10 @@ const JKCrewBikeGarage = (() => {
     }
     async function remove(id) {
       const row=builds.find(build=>build.slot===id);
-      if(!row||busy||!loaded||!window.confirm(`Remove “${row.name}” from your garage?`))return;
+      if(!row||busy||!loaded)return;
+      const ask=(message,options)=>window.jkcConfirm?window.jkcConfirm(message,options):Promise.resolve(window.confirm(message));
+      if(!await ask('It will be taken out of your garage.',{title:`Remove “${row.name}”?`,confirmLabel:'Remove bike',danger:true}))return;
+      if(busy||!loaded||!builds.some(build=>build.slot===id))return;
       busy=true;++loadSequence;updateStatus();
       try {
         const {data,error}=await rpc('delete_bike_build',{p_slot:id,p_expected_revision:row.revision});if(error)throw error;
@@ -371,9 +374,13 @@ const JKCrewBikeGarage = (() => {
       }catch(error){if(valid()){loaded=false;message('Could not remove that design. Refresh your garage and try again.','error');root.querySelector('[data-bike-reload]').hidden=false;}}
       finally{busy=false;if(valid())updateStatus();}
     }
-    function openBuild(id) {
-      const row=builds.find(build=>build.slot===id);if(!row||busy)return;
-      if(dirty() && !window.confirm('Open this saved bike and replace your current unsaved design?'))return;
+    async function openBuild(id) {
+      let row=builds.find(build=>build.slot===id);if(!row||busy)return;
+      if(dirty()){
+        const ask=(message,options)=>window.jkcConfirm?window.jkcConfirm(message,options):Promise.resolve(window.confirm(message));
+        if(!await ask('Your current design has not been saved and will be replaced.',{title:'Open this saved bike?',confirmLabel:'Open bike',cancelLabel:'Keep designing',danger:true}))return;
+        row=builds.find(build=>build.slot===id);if(!row||busy)return;
+      }
       config=normalize(row.configuration);name=String(row.name);slot=row.slot;revision=row.revision;savedFingerprint=fingerprint();pendingSave=null;history=[];future=[];status='';
       root.querySelector('[data-bike-name]').value=name;persist();paint();controls();garage();
       closeCollection();root.querySelector('[data-bike-controls]').scrollTop=0;
@@ -463,10 +470,12 @@ const JKCrewBikeGarage = (() => {
       if(button.hasAttribute('data-bike-save'))return void save();
       if(button.hasAttribute('data-bike-reload')||button.hasAttribute('data-bike-retry'))return void load();
       if(button.hasAttribute('data-bike-save-copy'))return void save(true);
-      if(button.dataset.bikeLoad)return openBuild(Number(button.dataset.bikeLoad));
+      if(button.dataset.bikeLoad)return void openBuild(Number(button.dataset.bikeLoad));
       if(button.dataset.bikeRemove)return void remove(Number(button.dataset.bikeRemove));
       if(button.hasAttribute('data-bike-preview'))return preview();
-      if(button.hasAttribute('data-bike-new')&&!busy){if(dirty()&&!window.confirm('Start a new bike and replace your current unsaved design?'))return;config=copy(defaults);name='My dream bike';slot=null;revision=0;savedFingerprint='';pendingSave=null;history=[];future=[];status='';root.querySelector('[data-bike-name]').value=name;persist();paint();controls();garage();}
+      if(button.hasAttribute('data-bike-new')&&!busy){const startNew=()=>{if(busy)return;config=copy(defaults);name='My dream bike';slot=null;revision=0;savedFingerprint='';pendingSave=null;history=[];future=[];status='';root.querySelector('[data-bike-name]').value=name;persist();paint();controls();garage();};
+        if(!dirty())return startNew();
+        return void (window.jkcConfirm?window.jkcConfirm('Your current design has not been saved and will be replaced.',{title:'Start a new bike?',confirmLabel:'Start new',cancelLabel:'Keep designing',danger:true}):Promise.resolve(window.confirm('Start a new bike and replace your current unsaved design?'))).then(yes=>{if(yes)startNew();});}
     },{signal:controller.signal});
     root.addEventListener('change',event=>{
       if(!valid()||busy)return;

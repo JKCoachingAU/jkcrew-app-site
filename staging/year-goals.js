@@ -620,7 +620,7 @@
         catch (error) { button.disabled = false; notify(errorText(error), 'error'); }
       }));
       element.querySelectorAll('[data-goal-reopen]').forEach(button => button.addEventListener('click', async () => {
-        if (!window.confirm('Reopen this goal? It goes back to not done and any points it earned are taken off.')) return;
+        if (!await (window.jkcConfirm ? window.jkcConfirm('It goes back to not done and any points it earned are taken off.', { title: 'Reopen this goal?', confirmLabel: 'Reopen goal' }) : Promise.resolve(window.confirm('Reopen this goal? It goes back to not done and any points it earned are taken off.')))) return;
         button.disabled = true;
         try { data = await rpc(client, 'reopen_rider_year_goal', { p_goal_id: button.dataset.goalReopen }); notify('Goal reopened.'); render(); }
         catch (error) { button.disabled = false; notify(errorText(error), 'error'); }

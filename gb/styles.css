@@ -13623,3 +13623,68 @@ html[data-theme="light"] .coach-review-console.has-active .coach-review-feedback
 .squad-welcome p { margin: 0; color: var(--muted); line-height: 1.4; }
 .squad-welcome .primary-btn { flex: 0 0 auto; }
 @media (max-width: 520px) { .squad-welcome .primary-btn { width: 100%; } }
+
+/* ---- JKC confirm sheet (replaces the browser's own confirm/alert boxes) ---- */
+dialog.jkc-confirm { width: min(400px, calc(100vw - 32px)); max-width: none; margin: auto; padding: 0; border: 1px solid rgba(255,255,255,.1); border-radius: 18px; background: #0d1011; color: var(--text); box-shadow: 0 30px 90px rgba(0,0,0,.7); overflow: hidden; }
+dialog.jkc-confirm::backdrop { background: rgba(2,4,5,.72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+dialog.jkc-confirm[open] { animation: jkc-confirm-in 180ms cubic-bezier(.2,.9,.3,1.1); }
+@keyframes jkc-confirm-in { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+.jkc-confirm-card { display: grid; gap: 10px; margin: 0; padding: 24px 22px 20px; text-align: left; }
+.jkc-confirm-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: rgba(255,255,255,.07); color: var(--text); font: 800 1.15rem var(--display); }
+.jkc-confirm.is-danger .jkc-confirm-mark { background: rgba(255,69,103,.14); color: #ff8fa3; }
+.jkc-confirm-card h2 { margin: 4px 0 0; font: 800 1.45rem/1.08 var(--display); letter-spacing: .01em; text-transform: uppercase; color: #fff; overflow-wrap: anywhere; }
+.jkc-confirm-card p { margin: 0; color: #a9b2ae; font: 400 .95rem/1.45 var(--body); }
+.jkc-confirm-actions { display: flex; gap: 10px; margin-top: 12px; }
+.jkc-confirm-actions button { flex: 1 1 0; min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); background: transparent; color: var(--text); font: 800 .82rem var(--body); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
+.jkc-confirm-actions .jkc-confirm-ok { border-color: transparent; background: var(--aqua); color: #031012; }
+.jkc-confirm.is-danger .jkc-confirm-ok { background: #ff4567; color: #fff; }
+.jkc-confirm-actions button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 520px) { dialog.jkc-confirm { margin: auto auto max(16px, env(safe-area-inset-bottom)); width: calc(100vw - 20px); } .jkc-confirm-actions { flex-direction: column-reverse; } }
+@media (prefers-reduced-motion: reduce) { dialog.jkc-confirm[open] { animation: none; } }
+
+/* ---- Toasts: a small mark per type so saved / warning / error read at a glance ---- */
+.toast.ok, .toast.warn, .toast.error { display: flex; align-items: center; gap: 10px; border-radius: 12px; background: #121516; }
+.toast.ok::before, .toast.warn::before, .toast.error::before { flex: 0 0 22px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font: 900 .78rem var(--body); }
+.toast.ok::before { content: "✓"; background: rgba(255,255,255,.1); color: var(--aqua); }
+.toast.warn::before { content: "!"; background: rgba(247,209,84,.16); color: var(--yellow); }
+.toast.warn { border-color: rgba(247,209,84,.4); }
+.toast.error::before { content: "!"; background: rgba(255,69,103,.16); color: #ff8fa3; }
+.toast.error { color: var(--text); }
+
+/* ---- Video analysis queue: clip thumbnails, waiting time, quieter send sheet ---- */
+.clip-thumb, .coaching-review-thumb.clip-thumb-host { position: relative; overflow: hidden; }
+.clip-thumb { display: grid; place-items: center; flex: 0 0 auto; width: 72px; height: 54px; border-radius: 10px; border: 1px solid rgba(255,255,255,.08); background: #14181a; color: rgba(255,255,255,.55); }
+.clip-thumb i { position: relative; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px; padding-left: 2px; border-radius: 50%; background: rgba(0,0,0,.5); font: normal 10px/1 var(--body); color: #fff; }
+.clip-thumb video, .coaching-review-thumb.clip-thumb-host video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 200ms ease; pointer-events: none; background: #000; }
+.clip-thumb.has-frame video, .coaching-review-thumb.clip-thumb-host.has-frame video { opacity: 1; }
+.coaching-review-thumb.clip-thumb-host > span { position: relative; z-index: 1; background: rgba(0,0,0,.45); }
+.coach-review-queue-item.has-thumb { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px 10px 10px; }
+.coach-review-queue-item.has-thumb > .coach-review-queue-copy { grid-column: 2; padding-right: 0; min-width: 0; }
+.coach-review-queue-item.has-thumb > .coach-review-queue-copy strong { font-size: .98rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.coach-review-queue-item.has-thumb > .coach-review-queue-copy small { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+.coach-review-queue-item.has-thumb > .coach-review-queue-copy em { margin-top: 3px; color: #8a9591; font: 600 .68rem var(--body); font-style: normal; letter-spacing: 0; text-transform: none; }
+.coach-review-queue-item.has-thumb.is-overdue > .coach-review-queue-copy em { color: var(--yellow); }
+.coach-review-queue-item.has-thumb > .coach-review-status { position: static; grid-column: 3; align-self: center; }
+.coach-review-queue-item.has-thumb .coach-review-status.status-open, .coach-review-queue-item.has-thumb .coach-review-status.status-new { color: #dfe6e3; border-color: rgba(255,255,255,.16); background: rgba(255,255,255,.06); }
+.coach-review-queue-item.has-thumb .coach-review-status.status-replied, .coach-review-queue-item.has-thumb .coach-review-status.status-reviewed { color: #8a9591; border-color: rgba(255,255,255,.1); background: transparent; }
+@media (max-width: 520px) { .coach-review-queue-item.has-thumb { grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; } .clip-thumb { width: 64px; height: 50px; } }
+
+.coach-review-recording-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+body .review-quiet-btn { min-height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.16); background: transparent; color: var(--text); font: 700 .78rem var(--body); letter-spacing: .02em; cursor: pointer; }
+body .review-icon-btn { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border-radius: 10px; border: 1px solid rgba(255,255,255,.12); background: transparent; color: #c5cdca; cursor: pointer; }
+body .review-icon-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+body .review-icon-btn.is-danger:hover, body .review-icon-btn.is-danger:focus-visible { color: #ff8fa3; border-color: rgba(255,69,103,.4); }
+.coach-review-sheet-recording { border-color: rgba(255,255,255,.1); background: rgba(255,255,255,.03); }
+body:has(#app .app-shell:is(.coach-shell, .rider-shell)) .coach-review-complete.review-text-btn { display: block; width: 100%; min-height: 40px !important; margin-top: 6px; padding: 8px !important; border: 0 !important; background: transparent !important; box-shadow: none !important; color: #8a9591 !important; -webkit-text-fill-color: currentColor; font: 600 .8rem var(--body); letter-spacing: 0; text-transform: none; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+body:has(#app .app-shell:is(.coach-shell, .rider-shell)) .coach-review-complete.review-text-btn:hover { color: var(--text) !important; filter: none; transform: none; }
+body:has(#app .app-shell:is(.coach-shell, .rider-shell)) .coach-review-complete.review-text-btn:disabled { text-decoration: none; opacity: .7; cursor: default; }
+
+/* Count of clips waiting on a reply: neutral, so the red dot stays reserved for unread notifications. */
+.nav-count-badge { position: absolute; top: 5px; right: 7px; display: grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border: 2px solid #03090c; border-radius: 999px; color: #031012; background: #f5f7f6; font: 900 .56rem var(--mono); font-style: normal; }
+.coach-shell .sidebar .nav-count-badge { top: 7px; right: 7px; }
+.nav-btn .nav-unread-badge ~ .nav-count-badge { right: 30px; }
+
+.coach-review-queue-item.has-thumb > .clip-thumb { grid-column: 1; grid-row: 1; }
+.coach-review-queue-item.has-thumb > .coach-review-queue-copy { grid-row: 1; }
+.coach-review-queue-item.has-thumb > .coach-review-status { grid-row: 1; top: auto; right: auto; }
+@media (max-width: 480px) { .coach-shell .bottom-nav .primary-nav-label { letter-spacing: .02em; font-size: .5rem; } }

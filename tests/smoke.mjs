@@ -495,8 +495,8 @@ assert(dailyVenueGroupsBody.includes("complete}/${visibleAssignments.length}"), 
 assert(functionBody("renderSession").includes("assignmentGroups(assignments, true, state.profile, selectedVenue)"), "Rider Session must pass the chosen location into the Daily list");
 
 const coachNavBody = app.match(/const coachNav = \[([\s\S]*?)\];/)?.[1] || "";
-assert.equal((coachNavBody.match(/\["/g) || []).length, 7, "Coach mobile navigation includes Teams and live Challenge oversight");
-for (const label of ["Command", "Session", "Riders", "Teams", "Challenges", "Coach Tools", "More"]) {
+assert.equal((coachNavBody.match(/\["/g) || []).length, 7, "Coach mobile navigation includes Reviews and live Challenge oversight");
+for (const label of ["Command", "Session", "Riders", "Reviews", "Challenges", "Tools", "More"]) {
   assert(coachNavBody.includes(`"${label}"`), `Coach navigation is missing ${label}`);
 }
 

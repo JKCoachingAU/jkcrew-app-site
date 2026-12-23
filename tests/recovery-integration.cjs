@@ -69,6 +69,7 @@ const ok = (value, message) => { assert(value, message); checks++; };
       // Keep the real nav eligibility helpers in this integration harness.
       window.JKCUciRankings = { peek: () => ({}), findRider: (_snapshot, id) => id === '10000000001' ? { row: { points: 100 } } : null, load: async () => ({}) };
       window.parentNav = [['home', 'Home'], ['parentWeek', 'This week'], ['profile', 'Profile']];
+      window.reviewWaitingBadgeHtml = () => ''; window.refreshReviewWaitingCount = async () => {}; window.setReviewWaitingCount = () => {};
       window.coachNav = [['command', 'Command'], ['crew', 'Riders']];
       window.coachNavGroups = [{ id: 'crew', label: 'Riders', icon: '●', links: [['crew', 'Students']] }];
       window.coachPrimaryView = window.parentPrimaryView = window.athletePrimaryView = view => view;

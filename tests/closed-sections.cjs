@@ -27,6 +27,7 @@ const renderers = [...new Set(extract('navigate').match(/\brender[A-Z]\w+/g))];
       window.coachPrimaryView = window.parentPrimaryView = window.athletePrimaryView = view => view;
       window.escapeHtml = value => String(value || '');
       window.navNotificationBadge = window.avatarHtml = () => '';
+      window.reviewWaitingBadgeHtml = () => ''; window.refreshReviewWaitingCount = async () => {}; window.setReviewWaitingCount = () => {};
       window.coachNav = [['command', 'Command'], ['sessionViewer', 'Session']];
       window.athleteNav = window.parentNav = [['home', 'Home'], ['session', 'Session']];
       window.coachNavGroups = [{id: 'command', label: 'Command', icon: '', links: [['command', 'Dashboard']]}, {id: 'sessionViewer', label: 'Session', icon: '', links: [['sessionViewer', 'Session Viewer']]}];

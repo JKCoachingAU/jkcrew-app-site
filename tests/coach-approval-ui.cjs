@@ -59,6 +59,7 @@ if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
       window.countryOptionsHtml = () => '<option value="AU">Australia</option><option value="DE">Germany</option>';
       window.teamTimeZoneOptionsHtml = () => '<option value="AU">Brisbane · Australia</option><option value="DE">Berlin · Germany</option>';
       window.PROFILE_SELECT = 'id,role,is_platform_owner'; window.RILEY_TEST_ACCOUNT_ID = 'unrelated-fixture';
+      window.reviewWaitingBadgeHtml = () => ''; window.refreshReviewWaitingCount = async () => {}; window.setReviewWaitingCount = () => {};
       window.coachNav = [['command', 'Command'], ['teams', 'Teams'], ['profile', 'Profile']];
       window.coachNavGroups = coachNav.map(([id, label]) => ({ id, label, icon: '+', links: [[id, label]] }));
       window.primaryNavButtonHtml = ([id, label]) => `<button data-view="${id}">${label}</button>`;
@@ -170,7 +171,7 @@ if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
     await page.evaluate(async () => { qa.access.approval_status = 'approved'; await qaWatch(); });
     ok((await page.evaluate(() => qa.featureLoads)).includes('navigate:command'), 'Periodic approval check reopens the workspace only after verified approval');
     await page.evaluate(() => { state.profile.is_platform_owner = true; renderShell(); });
-    ok(await page.locator('.sidebar [data-view="teams"], .bottom-nav [data-view="teams"]').count() >= 2, 'Owner gets Teams in sidebar and bottom navigation');
+    ok(await page.locator('.sidebar [data-view="teams"], .bottom-nav [data-view="teams"]').count() >= 2, 'Owner gets Teams navigation');
 
     await page.evaluate(async () => { app.innerHTML = '<main id="team-host" class="panel coach-team-access"></main>'; state.user = { id: 'coach-a' }; qa.access = { approval_status: 'pending', team: { name: 'Own pending team', role: 'head_coach' }, coaches: [{ display_name: 'MUST NOT SHOW' }], can_invite: true }; await JKCTeamAccess.mount({ element: document.querySelector('#team-host'), client, userId: state.user.id, currentUser: () => state.user?.id, withTimeout }); });
     eq(await page.locator('[data-team-invite-form], [data-team-join-form], .team-access-coaches').count(), 0, 'Pending team metadata never exposes coach lists or membership controls');
