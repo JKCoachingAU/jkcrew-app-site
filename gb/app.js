@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.241";
+const RELEASE_VERSION = "2.14.242";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -20234,7 +20234,7 @@ function coachReviewWorkspaceHtml(request) {
         <button class="${state.videoReviewDrawTool === "pen" ? "active" : ""}" type="button" data-review-draw-tool="pen" aria-pressed="${state.videoReviewDrawTool === "pen"}" aria-label="Pen" title="Pen">✎</button>
         <button class="${state.videoReviewDrawTool === "line" ? "active" : ""}" type="button" data-review-draw-tool="line" aria-pressed="${state.videoReviewDrawTool === "line"}" aria-label="Line" title="Line">／</button>
         <button class="${state.videoReviewDrawTool === "arrow" ? "active" : ""}" type="button" data-review-draw-tool="arrow" aria-pressed="${state.videoReviewDrawTool === "arrow"}" aria-label="Arrow" title="Arrow">↗</button>
-        ${[["circle", "Circle", "◯"], ["box", "Box", "▢"], ["text", "Text", "Aa"], ["timer", "Stopwatch", "⏱"], ["sight", "Sight line: draw head to target at a few frames", "◉"]].map(([tool, label, icon]) => `<button class="${state.videoReviewDrawTool === tool ? "active" : ""}" type="button" data-review-draw-tool="${tool}" aria-pressed="${state.videoReviewDrawTool === tool}" aria-label="${label}" title="${label}">${icon}</button>`).join("")}
+        ${[["circle", "Circle", "◯"], ["box", "Box", "▢"], ["text", "Text", "Aa"], ["timer", "Stopwatch", "⏱"], ["sight", "Sight line: tap the helmet, then the target, at a few frames", "◉"]].map(([tool, label, icon]) => `<button class="${state.videoReviewDrawTool === tool ? "active" : ""}" type="button" data-review-draw-tool="${tool}" aria-pressed="${state.videoReviewDrawTool === tool}" aria-label="${label}" title="${label}">${icon}</button>`).join("")}
         <span class="coach-review-colour-dots" role="group" aria-label="Drawing colours">${["#ff3b30", "#ffd60a", "#30d158", "#20e3c3", "#0a84ff", "#ffffff"].map((colour) => `<button type="button" class="coach-review-colour-dot" data-review-colour-dot="${colour}" style="--dot:${colour}" aria-label="Colour ${colour}" aria-pressed="${String(state.videoReviewDrawColor).toLowerCase() === colour}"></button>`).join("")}</span>
         <label class="coach-review-colour"><input type="color" value="${escapeHtml(state.videoReviewDrawColor)}" aria-label="Drawing colour" data-review-draw-colour></label>
         <button type="button" class="coach-review-sight-cut" data-review-sight-cut aria-pressed="false" title="The next mark starts a new target" ${state.videoReviewDrawTool === "sight" ? "" : "hidden"}>New<br>target</button>
@@ -20673,8 +20673,31 @@ function drawSightLine(context, drawing, width, height) {
   context.restore();
 }
 
+// A small caption on the clip says what the next tap does while the sight line tool is selected.
+function updateSightLineHint() {
+  const player = document.querySelector("#coach-review-player");
+  let hint = player?.querySelector(".coach-review-sight-hint");
+  if (!player || state.videoReviewDrawTool !== "sight" || !state.videoReviewDrawEnabled || state.videoReviewRecording) { hint?.remove(); return; }
+  if (!hint) { hint = document.createElement("div"); hint.className = "coach-review-sight-hint"; hint.setAttribute("aria-live", "polite"); player.append(hint); }
+  const marks = activeCoachReviewDrawings().filter((drawing) => drawing?.tool === "sight").reduce((total, drawing) => total + drawing.keys.length, 0);
+  hint.textContent = state.videoReviewSightPending ? "Now tap what he should be looking at"
+    : state.videoReviewSightCut ? "New target: tap the helmet, then the new thing to look at"
+    : marks ? `${marks} mark${marks === 1 ? "" : "s"} · move on a few frames, then tap the helmet again`
+    : "Sight line: pause, then tap the helmet";
+}
+
 function drawCoachReviewShape(context, drawing, width, height) {
   if (drawing?.tool === "sight") return drawSightLine(context, drawing, width, height);
+  if (drawing?.tool === "sight-pending") {
+    const time = Number(document.querySelector("#coach-review-video")?.currentTime || 0);
+    if (Math.abs(time - drawing.t) > 0.021) return;
+    const size = Math.max(12, width * 0.03) * 0.55, x = drawing.points[0].x * width, y = drawing.points[0].y * height;
+    for (const [stroke, thickness] of [["rgba(0,0,0,.55)", 6], [drawing.color || "#30d158", 3]]) {
+      context.strokeStyle = stroke; context.lineWidth = thickness;
+      context.beginPath(); context.arc(x, y, size, 0, Math.PI * 2); context.stroke();
+    }
+    return;
+  }
   const points = drawing?.points || [];
   if (!points.length) return;
   const point = (entry) => ({ x: entry.x * width, y: entry.y * height });
@@ -21131,7 +21154,7 @@ async function startCoachReviewRecording(requestId) {
 }
 
 function redrawCoachReviewCanvas() {
-  const drawings = [...activeCoachReviewDrawings(), state.videoReviewDraftDrawing];
+  const drawings = [...activeCoachReviewDrawings(), state.videoReviewDraftDrawing, state.videoReviewDrawTool === "sight" ? state.videoReviewSightPending : null];
   for (const [view, id] of [["rider", "coach-review-canvas"], ["reference", "coach-review-reference-canvas"]]) {
     const canvas = document.getElementById(id);
     const rect = canvas?.getBoundingClientRect();
@@ -21151,6 +21174,7 @@ function redrawCoachReviewCanvas() {
       if (drawing && (drawing.view || "rider") === view) drawCoachReviewShape(context, drawing, rect.width, rect.height);
     }
   }
+  if (state.videoReviewDrawTool === "sight" || document.querySelector(".coach-review-sight-hint")) updateSightLineHint();
 }
 
 function updateCoachReviewPlayerUi() {
@@ -21373,15 +21397,18 @@ function bindCoachVideoReviewEditor() {
     });
     const cut = document.querySelector("[data-review-sight-cut]");
     if (cut) cut.hidden = state.videoReviewDrawTool !== "sight";
+    state.videoReviewSightPending = null;
+    redrawCoachReviewCanvas();
+    updateSightLineHint();
     if (state.videoReviewDrawTool === "sight") {
       if (!state.videoReviewDrawEnabled) document.querySelector("[data-review-draw-toggle]")?.click();
-      if (!state.videoReviewSightHintShown) { state.videoReviewSightHintShown = true; notify("Sight line: pause, then drag from the helmet to what he should be looking at. Do it at a few frames and the line glides between them."); }
+      updateSightLineHint();
     }
   }));
   const sightCut = document.querySelector("[data-review-sight-cut]");
   const setSightCut = (on) => { state.videoReviewSightCut = Boolean(on); sightCut?.classList.toggle("active", state.videoReviewSightCut); sightCut?.setAttribute("aria-pressed", String(state.videoReviewSightCut)); };
   setSightCut(false);
-  sightCut?.addEventListener("click", () => setSightCut(!state.videoReviewSightCut));
+  sightCut?.addEventListener("click", () => { setSightCut(!state.videoReviewSightCut); updateSightLineHint(); });
   video.addEventListener("seeked", () => { if (activeCoachReviewDrawings().some((drawing) => drawing?.tool === "sight")) redrawCoachReviewCanvas(); });
   const markColourDots = () => document.querySelectorAll("[data-review-colour-dot]").forEach((dot) => dot.setAttribute("aria-pressed", String(dot.dataset.reviewColourDot === String(state.videoReviewDrawColor).toLowerCase())));
   document.querySelector("[data-review-draw-colour]")?.addEventListener("input", (event) => { state.videoReviewDrawColor = event.target.value; markColourDots(); });
@@ -21459,12 +21486,23 @@ function bindCoachVideoReviewEditor() {
       const finished = state.videoReviewDraftDrawing;
       if (finished.sight) {
         const [from, to] = [finished.points[0], finished.points[finished.points.length - 1]];
-        // A tap is not a mark: the line needs a head and a target.
+        const now = Number(video.currentTime || 0), pending = state.videoReviewSightPending;
         if (Math.hypot(to.x - from.x, to.y - from.y) > 0.02) {
-          addSightLineMark(view, Number(video.currentTime || 0), from, to, state.videoReviewSightCut);
+          // Dragged: helmet -> target in one stroke.
+          addSightLineMark(view, now, from, to, state.videoReviewSightCut);
+          state.videoReviewSightPending = null;
           setSightCut(false);
+        } else if (pending && pending.view === view && Math.abs(pending.t - now) < 0.021 && Math.hypot(to.x - pending.points[0].x, to.y - pending.points[0].y) > 0.02) {
+          // Second tap: the target. The first tap was the helmet.
+          addSightLineMark(view, now, pending.points[0], to, state.videoReviewSightCut);
+          state.videoReviewSightPending = null;
+          setSightCut(false);
+        } else {
+          // First tap: the helmet. A ring waits there for the target tap.
+          state.videoReviewSightPending = { view, tool: "sight-pending", color: state.videoReviewDrawColor, points: [to], t: now };
         }
       } else activeCoachReviewDrawings().push(finished);
+      if (finished.sight) updateSightLineHint();
       state.videoReviewDraftDrawing = null;
       activePointerId = null;
       if (canvas.hasPointerCapture?.(event.pointerId)) canvas.releasePointerCapture(event.pointerId);

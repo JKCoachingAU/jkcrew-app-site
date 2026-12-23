@@ -16,7 +16,7 @@ const names = ['coachReviewWorkspaceHtml', 'coachReviewPreviousRoundHtml', 'vide
   'coachReviewFrameTime', 'coachReviewLinkedRange', 'pauseCoachReviewVideos', 'syncCoachReviewReference', 'seekCoachReviewVideos',
   'playCoachReviewVideos', 'updateCoachReviewComparisonUi', 'bindCoachReviewComparison', 'releaseVideoReviewMedia',
   'clearCoachRecordedReply', 'cleanupCoachReviewRecordingSession', 'discardCoachReviewRecording', 'teardownCoachVideoReviewEditor',
-  'resetVideoReviewPrivateState', 'activeCoachReviewDrawings', 'coachReviewCanvasPoint', 'drawCoachReviewShape', 'sightLineAt', 'addSightLineMark', 'drawSightLine',
+  'resetVideoReviewPrivateState', 'activeCoachReviewDrawings', 'coachReviewCanvasPoint', 'drawCoachReviewShape', 'sightLineAt', 'addSightLineMark', 'drawSightLine', 'updateSightLineHint',
   'coachReviewRecordingMimeTypes', 'createCoachReviewMediaRecorder', 'coachReviewRecordingSize', 'paintCoachReviewRecordingFrame',
   'setCoachReviewRecordingControlsLocked', 'updateCoachReviewRecordingClock', 'finishCoachReviewRecording', 'stopCoachReviewRecording',
   'waitForCoachReviewVideoFrame', 'startCoachReviewRecording', 'redrawCoachReviewCanvas', 'updateCoachReviewPlayerUi',

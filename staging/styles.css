@@ -13760,3 +13760,7 @@ html:not([data-theme="light"]) #app .coach-shell #view .coach-challenges-page #c
 body .coach-review-analysis-tools .coach-review-sight-cut { width: 40px !important; min-width: 0 !important; height: auto !important; min-height: 34px !important; padding: 4px 1px !important; border: 1px solid rgba(255,255,255,.3) !important; border-radius: 9px !important; font: 800 8px/1.15 var(--body) !important; letter-spacing: .02em; text-transform: uppercase; white-space: normal; overflow: hidden; color: #fff; }
 body .coach-review-analysis-tools .coach-review-sight-cut.active { background: #ffd60a; border-color: #ffd60a; color: #1a1500; }
 body .coach-review-analysis-tools .coach-review-sight-cut[hidden] { display: none; }
+.coach-review-sight-hint { position: absolute; left: 50%; top: 74px; transform: translateX(-50%); z-index: 6; max-width: min(86%, 420px); padding: 8px 14px; border-radius: 999px; background: rgba(0,0,0,.72); color: #fff; font: 700 .8rem/1.25 var(--body); text-align: center; pointer-events: none; }
+.coach-review-player.is-recording .coach-review-sight-hint { display: none; }
+/* Toasts must sit above the full-screen review studio. */
+.toast { z-index: 1500; }
