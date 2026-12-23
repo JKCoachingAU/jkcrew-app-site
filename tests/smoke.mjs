@@ -1668,7 +1668,7 @@ assert(coachReplyBody.includes("upload?.path && !committed"), "A committed coach
 assert(coachReplyBody.includes("previousCoachVideoPath"), "Replacing a coach reply must clean up the previous private video");
 assert(coachReplyBody.includes('state.view === originatingView && originatingView === "videoReviews"'), "A completed upload must not replace a screen the coach navigated to");
 assert(functionBody("fetchHelpVideoMedia").includes("_signedAt"), "Expired private video links must be refreshed instead of cached indefinitely");
-assert(functionBody("prepareCoachReviewPlaybackMedia").includes(".download(media.video_storage_path)"), "Rider analysis must download the private clip through authenticated Storage before canvas capture");
+assert(functionBody("prepareCoachReviewPlaybackMedia").includes("downloadReviewClip(requestId, media") && functionBody("downloadReviewClip").includes(".download(media.video_storage_path)") && functionBody("downloadReviewClip").includes("new Blob("), "Rider analysis must download the whole private clip (signed URL, or authenticated Storage) into a local blob before canvas capture");
 assert(functionBody("prepareCoachReviewPlaybackMedia").includes("URL.createObjectURL(data)"), "Rider analysis must use an origin-clean local playback URL");
 const revokedReviewUrls = [];
 const releaseMediaState = { videoReviewMedia: new Map([["review-1", { video_playback_url: "blob:private-source" }]]) };

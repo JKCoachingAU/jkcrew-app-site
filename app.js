@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.239";
+const RELEASE_VERSION = "2.14.240";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -21573,7 +21573,11 @@ async function renderVideoReviews() {
       <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>${state.videoReviewStatus === "new" ? "Waiting on you" : "Clips"}</span><strong>Tap a clip to review</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}<div class="coach-review-queue-list">${filtered.length ? filtered.map(coachReviewQueueItemHtml).join("") : `<div class="empty compact-empty">${state.videoReviewStatus === "new" ? "All caught up. Nothing is waiting on a reply." : "No videos match those filters."}</div>`}</div></aside>
       <div class="coach-review-active">${activeReviewHtml}</div>
     </section>`;
-  void hydrateClipThumbs(document.querySelector("#video-review-queue"));
+  // Thumbnails only while browsing the list: once a clip is open, the connection is for that clip.
+  if (!activeRequest) {
+    void hydrateClipThumbs(document.querySelector("#video-review-queue"));
+    if (state.videoReviewStatus === "new") prefetchNextReviewClip(filtered[0]);
+  }
   document.querySelector("[data-review-return-run]")?.addEventListener("click", async () => {
     if (state.runVideoReviewReturn !== runReturn || state.runBuilder !== runReturn.builder) return;
     await navigate(runReturn.view);
@@ -21719,7 +21723,57 @@ async function fetchHelpVideoMedia(requestId) {
   return request;
 }
 
-async function prepareCoachReviewPlaybackMedia(requestId, media = {}) {
+// Thumbnails are small metadata loads, but a dozen of them slow the clip the coach is waiting for.
+function stopClipThumbs(root = document) {
+  root.querySelectorAll("[data-clip-thumb] video").forEach((video) => { video.removeAttribute("src"); video.load(); video.remove(); });
+  root.querySelectorAll("[data-clip-thumb]").forEach((slot) => { slot.classList.remove("has-frame"); slot.dataset.clipThumbReady = "1"; });
+}
+
+// One download per clip, with progress. The list starts fetching the next clip in the queue
+// ahead of time, so the studio usually opens with the clip already here.
+const reviewClipDownloads = new Map();
+function downloadReviewClip(requestId, media = {}, onProgress = null) {
+  const userId = state.user?.id;
+  let entry = reviewClipDownloads.get(requestId);
+  if (!entry || entry.userId !== userId) {
+    entry = { userId, listeners: new Set(), loaded: 0, total: 0, promise: null };
+    entry.promise = (async () => {
+      const url = media.video_url || await signedHelpVideoUrl(media.video_storage_path);
+      try {
+        const response = await fetch(url);
+        if (!response.ok || !response.body) throw new Error("stream unavailable");
+        entry.total = Number(response.headers.get("content-length")) || 0;
+        const reader = response.body.getReader(), chunks = [];
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value); entry.loaded += value.length;
+          entry.listeners.forEach((listener) => listener(entry.loaded, entry.total));
+        }
+        return new Blob(chunks, { type: response.headers.get("content-type") || media.video_mime_type || "video/mp4" });
+      } catch {
+        const { data, error } = await client.storage.from(TRICK_HELP_VIDEO_BUCKET).download(media.video_storage_path);
+        if (error) throw error;
+        return data;
+      }
+    })();
+    entry.promise.catch(() => {}).finally(() => { setTimeout(() => { if (reviewClipDownloads.get(requestId) === entry) reviewClipDownloads.delete(requestId); }, 120000); });
+    // Keep at most two clips in memory.
+    [...reviewClipDownloads.keys()].slice(0, Math.max(0, reviewClipDownloads.size - 1)).forEach((key) => reviewClipDownloads.delete(key));
+    reviewClipDownloads.set(requestId, entry);
+  }
+  if (onProgress) { entry.listeners.add(onProgress); if (entry.loaded) onProgress(entry.loaded, entry.total); }
+  return entry.promise.finally(() => entry.listeners.delete(onProgress));
+}
+
+function prefetchNextReviewClip(request) {
+  if (!request?.id || !request.video_storage_path || reviewClipDownloads.has(request.id)) return;
+  if (navigator.connection?.saveData || Number(request.video_size_bytes) > 60 * 1024 * 1024) return;
+  if (state.videoReviewMedia.get(request.id)?.video_playback_url) return;
+  downloadReviewClip(request.id, { video_storage_path: request.video_storage_path, video_mime_type: request.video_mime_type }).catch(() => {});
+}
+
+async function prepareCoachReviewPlaybackMedia(requestId, media = {}, onProgress = null) {
   const generation = state.sessionSetupVersion || 0;
   if ((media._viewerId && media._viewerId !== state.user?.id) || (media._generation !== undefined && media._generation !== generation)) {
     const aborted = new Error("Your account access changed. Please reopen coaching.");
@@ -21728,8 +21782,8 @@ async function prepareCoachReviewPlaybackMedia(requestId, media = {}) {
   }
   if (media.video_playback_url || media.video_data_url || !media.video_storage_path) return media;
   const userId = state.user?.id;
-  const { data, error } = await client.storage.from(TRICK_HELP_VIDEO_BUCKET).download(media.video_storage_path);
-  if (error) throw error;
+  stopClipThumbs(); // nothing else should compete with the clip for the connection
+  const data = await downloadReviewClip(requestId, media, onProgress);
   if (!data?.size) throw new Error("The private rider video could not be downloaded for recording.");
   const playbackUrl = URL.createObjectURL(data);
   if (state.user?.id !== userId || (state.sessionSetupVersion || 0) !== generation || state.view !== "videoReviews" || state.videoReviewActiveRequestId !== requestId) {
@@ -21753,7 +21807,9 @@ async function loadHelpVideo(event) {
   button.textContent = "Loading...";
   try {
     let media = await fetchHelpVideoMedia(button.dataset.loadHelpVideo);
-    if (button.dataset.coachAnalysis === "1") media = await prepareCoachReviewPlaybackMedia(button.dataset.loadHelpVideo, media);
+    if (button.dataset.coachAnalysis === "1") media = await prepareCoachReviewPlaybackMedia(button.dataset.loadHelpVideo, media, (loaded, total) => {
+      if (button.isConnected && total) button.textContent = `Loading ${Math.min(99, Math.round((loaded / total) * 100))}%`;
+    });
     if (!(media.video_url || media.video_data_url)) notify("No student video found for this request.", "error");
     await renderVideoReviews();
   } catch (error) {

@@ -13725,14 +13725,12 @@ html:not([data-theme="light"]) .coach-shell .sidebar-nav-group[data-nav-group]:h
 .coach-shell .sidebar .group-nav-btn.active .nav-icon { box-shadow: none; }
 :is(.coach-shell, .rider-shell, .parent-shell) .bottom-nav .nav-btn.active .nav-icon { background: #12dff1; color: #031012; box-shadow: none; }
 
-/* Coach tiles, hub cards and panels: neutral unless they need attention. */
-html:not([data-theme="light"]) .coach-shell :is(.command-metric-card, .coach-hub-card, .command-hub-accordion, .command-message-accordion, .panel:not(.high-priority-panel), .coach-live-card)[class*="coach-tone-"] { --coach-tone: #8f9996; }
-html:not([data-theme="light"]) .coach-shell :is(.command-metric-card, .coach-hub-card, .command-hub-accordion, .command-message-accordion, .panel:not(.high-priority-panel), .coach-live-card)[class*="coach-tone-"] {
+/* Hub cards and panels are neutral. The Coach HQ number tiles keep their own colours. */
+html:not([data-theme="light"]) .coach-shell :is(.coach-hub-card, .command-hub-accordion, .command-message-accordion, .panel:not(.high-priority-panel), .coach-live-card)[class*="coach-tone-"] { --coach-tone: #8f9996; }
+html:not([data-theme="light"]) .coach-shell :is(.coach-hub-card, .command-hub-accordion, .command-message-accordion, .panel:not(.high-priority-panel), .coach-live-card)[class*="coach-tone-"] {
   border-color: rgba(255,255,255,.09);
   box-shadow: 0 12px 34px rgba(0,0,0,.2);
 }
-html:not([data-theme="light"]) .coach-shell .command-metric-card.needs-attention { --coach-tone: #ff6c55; border-color: rgba(255,108,85,.45); box-shadow: inset 0 2px 0 #ff6c55, 0 12px 34px rgba(0,0,0,.2); }
-html:not([data-theme="light"]) .coach-shell .command-metric-card strong { color: #fff; }
 html:not([data-theme="light"]) .coach-shell .coach-hub-card:is(:hover, :focus-visible) { --coach-tone: #12dff1; border-color: rgba(18,223,241,.5); }
 
 /* Rider pages: the page accent is always cyan. Trick-list categories keep their own colours. */
