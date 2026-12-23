@@ -8187,6 +8187,45 @@ html[data-theme="light"] .success-burst {
   box-shadow: 0 0 12px rgba(18,223,241, 0.35);
 }
 
+/* Coach top bar: this week's leader, one tap to the full Board. */
+.coach-shell .coach-leader-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 150px;
+  min-height: 40px;
+  padding: 0 12px 0 9px;
+  border: 1px solid color-mix(in srgb, var(--coach-gold) 60%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--coach-gold) 10%, transparent);
+  color: var(--coach-gold);
+  font: 800 0.66rem/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.coach-shell .coach-leader-pill svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* The JKCREW title never wraps; the leader button gives way first and can shrink to just the trophy. */
+.coach-shell .topbar-title { flex: none; white-space: nowrap; }
+.coach-shell .topbar-actions { flex: 0 1 auto; min-width: 0; }
+.coach-shell .coach-leader-pill { flex: 0 1 auto; min-width: 40px; }
+.coach-shell .coach-leader-pill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.coach-shell .coach-leader-pill .coach-leader-rank { font: inherit; color: var(--coach-gold); }
+html[data-theme="light"] .coach-shell .coach-leader-pill .coach-leader-rank { color: #8a6400; }
+.coach-shell .coach-leader-pill:hover,
+.coach-shell .coach-leader-pill.is-current { border-color: var(--coach-gold); background: color-mix(in srgb, var(--coach-gold) 20%, transparent); }
+.coach-shell .coach-leader-pill:focus-visible { outline: 2px solid var(--coach-gold); outline-offset: 2px; }
+html[data-theme="light"] .coach-shell .coach-leader-pill { color: #8a6400; }
 @media (max-width: 780px) {
   .coach-shell .topbar {
     height: 72px;
@@ -8253,6 +8292,36 @@ html[data-theme="light"] .success-burst {
     text-align: center;
     line-height: 1.05;
   }
+}
+
+/* Coach More page on phones: one compact row per item so it all fits on one screen. */
+@media (max-width: 780px) {
+  .coach-shell .coach-more-head p { display: none; }
+  .coach-shell .coach-more-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .coach-shell .coach-more-grid .coach-hub-card {
+    min-height: 72px;
+    grid-template-columns: 44px minmax(0, 1fr) 12px;
+    grid-template-rows: auto;
+    align-content: center;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 14px;
+  }
+  .coach-shell .coach-more-grid .coach-hub-card > span { width: 44px; height: 44px; font-size: 1rem; }
+  .coach-shell .coach-more-grid .coach-hub-card > div { align-self: center; display: grid; gap: 4px; }
+  .coach-shell .coach-more-grid .coach-hub-card strong { font-size: 1.12rem; line-height: 1; }
+  .coach-shell .coach-more-grid .coach-hub-card small { font-size: 0.8rem; line-height: 1.3; }
+  .coach-shell .coach-more-grid .coach-hub-card::after { content: "\203A"; color: var(--muted); font-size: 1.5rem; line-height: 1; }
+}
+@media (max-width: 480px) {
+  /* On phones the trophy already says first place, so the name gets the room. */
+  .coach-shell .topbar-actions { gap: 8px; }
+  .coach-shell .coach-leader-pill { gap: 5px; padding: 0 11px 0 9px; }
+  .coach-shell .coach-leader-pill .coach-leader-rank { display: none; }
+}
+@media (max-width: 340px) {
+  /* Old 320px phones: no room beside the title, and Board is still in More. */
+  .coach-shell .coach-leader-pill { display: none; }
 }
 
 @media (max-width: 390px) {

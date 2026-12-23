@@ -2766,6 +2766,7 @@ function renderShell() {
         <header class="topbar">
           <div class="topbar-title"><img class="topbar-logo" src="icons/jkc-logo.png?v=2.11.77" alt="">JKCREW live</div>
           <div class="topbar-actions">
+            ${!recovery && isCoachRole(role) ? coachLeaderPillHtml() : ""}
             <span class="sync-status" id="sync-status" aria-live="polite"><i></i><b>${navigator.onLine ? "Saved" : "Offline"}</b></span>
             ${recovery ? '<button class="secondary-btn compact-btn" id="sign-out" type="button">Sign out</button>' : '<button class="parent-notification-bell notification-centre-bell" id="notification-centre-bell" type="button" aria-label="Open notifications"><span aria-hidden="true">●</span><b>Updates</b><i aria-hidden="true"></i></button>'}
             <div class="topbar-meta">${new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short" }).format(new Date())}</div>
@@ -2786,6 +2787,8 @@ function renderShell() {
     navigate(button.dataset.view);
   }));
   document.querySelector("#notification-centre-bell")?.addEventListener("click", showNotificationDrawer);
+  document.querySelector("#coach-leader-pill")?.addEventListener("click", () => navigate("board"));
+  applyCoachLeaderPill(state.coachLeaderPill?.key === coachLeaderPillKey() ? state.coachLeaderPill.leader : null);
   if (recovery) document.querySelector("#sign-out")?.addEventListener("click", signOutCurrentDevice);
   setSyncStatus();
   if (isCoachRole(role) && !recovery) void refreshReviewWaitingCount();
@@ -3435,6 +3438,8 @@ async function navigate(view, options = {}) {
     const isSubnav = button.classList.contains("nav-sub-btn");
     button.classList.toggle("active", buttonView === view || (!isSubnav && buttonActiveView === activeView));
   });
+  document.querySelector("#coach-leader-pill")?.classList.toggle("is-current", view === "board");
+  refreshCoachLeaderPill();
   const loadingToken = setLoading();
   const renders = {
     home: riderRecoveryActive() ? renderRiderRecoveryHome : state.profile?.role === "parent" ? renderParentHome : renderAthleteHome,
@@ -9484,6 +9489,62 @@ function compactLeaderboardHtml(rows = [], pointsKey = "weekly_points", options 
     ${extraRows.length ? `<details class="leaderboard-more"><summary><span class="leaderboard-toggle-closed">View Full Leaderboard</span><span class="leaderboard-toggle-open">Hide Full Leaderboard</span><span>${extraRows.length} more</span></summary><div class="leaderboard-more-list">${extraRows.map((row, index) => leaderRow(row, index + 7, rows, pointsKey, options)).join("")}</div></details>` : ""}`;
 }
 
+function coachLeaderPillHtml() {
+  return `<button class="coach-leader-pill" id="coach-leader-pill" type="button" aria-label="Open the leaderboard"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 13v4M8 20h8M9.5 17h5"/></svg><span data-coach-leader>Board</span></button>`;
+}
+
+function coachLeaderFromRows(rows = []) {
+  const scored = (Array.isArray(rows) ? rows : []).filter((row) => row && !row.isBenchmarkBot && Number(row.weekly_points) > 0);
+  if (!scored.length) return null;
+  const top = Math.max(...scored.map((row) => Number(row.weekly_points)));
+  const leaders = scored.filter((row) => Number(row.weekly_points) === top);
+  const fullName = String(leaders[0].display_name || "").trim() || "A rider";
+  return { name: fullName.split(/\s+/)[0], fullName, others: leaders.length - 1 };
+}
+
+function coachLeaderPillKey() {
+  return `${state.user?.id || ""}:${state.leaderboardVersion || 0}`;
+}
+
+function applyCoachLeaderPill(leader) {
+  const pill = document.querySelector("#coach-leader-pill");
+  const label = pill?.querySelector("[data-coach-leader]");
+  if (!label) return;
+  if (leader) {
+    const rank = document.createElement("b");
+    rank.className = "coach-leader-rank";
+    rank.textContent = "#1 ";
+    label.replaceChildren(rank, `${leader.name}${leader.others ? ` +${leader.others}` : ""}`);
+  } else {
+    label.textContent = "Board";
+  }
+  pill.setAttribute("aria-label", !leader ? "Open the leaderboard"
+    : leader.others ? `Open the leaderboard. ${leader.fullName} and ${leader.others} more share first place this week`
+    : `Open the leaderboard. ${leader.fullName} leads this week`);
+  pill.classList.toggle("has-leader", Boolean(leader));
+}
+
+async function refreshCoachLeaderPill() {
+  if (!document.querySelector("#coach-leader-pill") || !isCoachRole(state.profile?.role)) return;
+  const key = coachLeaderPillKey();
+  const cached = state.coachLeaderPill?.key === key ? state.coachLeaderPill : null;
+  if (cached) applyCoachLeaderPill(cached.leader);
+  if ((cached && Date.now() - cached.at < 60000) || state.coachLeaderPillRequest === key) return;
+  state.coachLeaderPillRequest = key;
+  try {
+    const rows = await getLeaderboard({ allowFallback: false, summary: true });
+    if (coachLeaderPillKey() !== key) return;
+    state.coachLeaderPill = { key, at: Date.now(), leader: coachLeaderFromRows(rows) };
+    applyCoachLeaderPill(state.coachLeaderPill.leader);
+  } catch (error) {
+    console.warn("Leader button could not load the weekly board", error);
+    // Keep whatever is showing and try again in about 15 seconds, not on every tap.
+    if (coachLeaderPillKey() === key) state.coachLeaderPill = { key, at: Date.now() - 45000, leader: cached?.leader ?? null };
+  } finally {
+    if (state.coachLeaderPillRequest === key) state.coachLeaderPillRequest = "";
+  }
+}
+
 function commandLeaderboardPreviewHtml(rows = [], pointsKey = "weekly_points") {
   const previewRows = rows.slice(0, 5);
   return `
@@ -13867,8 +13928,8 @@ async function renderBikeGarage() {
 async function renderCoachMore() {
   if (!isCoachRole(state.profile?.role)) return navigate("home");
   document.querySelector("#view").innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">More</div><h1>Coach <span>admin</span></h1><p>Parent management, leaderboard, profile, account settings, app updates and sign out live here so the main nav stays clean.</p></div></div>
-    <section class="coach-hub-grid">
+    <div class="page-head coach-more-head"><div><div class="eyebrow">More</div><h1>Coach <span>admin</span></h1><p>Parent management, leaderboard, profile, account settings, app updates and sign out live here so the main nav stays clean.</p></div></div>
+    <section class="coach-hub-grid coach-more-grid">
       ${coachHubCard("shredZone", "Shred Zone", "Garage, Yard, tricks and Park Finder", "↯")}
       ${coachHubCard("adminRecords", "Admin & Records", "Attendance, payments, injuries and rider records", "▦")}
       ${state.profile?.is_platform_owner ? coachHubCard("teams", "Teams", "Coach teams and approvals", "♢") : ""}
