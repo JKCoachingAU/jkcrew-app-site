@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.240";
+const RELEASE_VERSION = "2.14.241";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -20234,9 +20234,10 @@ function coachReviewWorkspaceHtml(request) {
         <button class="${state.videoReviewDrawTool === "pen" ? "active" : ""}" type="button" data-review-draw-tool="pen" aria-pressed="${state.videoReviewDrawTool === "pen"}" aria-label="Pen" title="Pen">✎</button>
         <button class="${state.videoReviewDrawTool === "line" ? "active" : ""}" type="button" data-review-draw-tool="line" aria-pressed="${state.videoReviewDrawTool === "line"}" aria-label="Line" title="Line">／</button>
         <button class="${state.videoReviewDrawTool === "arrow" ? "active" : ""}" type="button" data-review-draw-tool="arrow" aria-pressed="${state.videoReviewDrawTool === "arrow"}" aria-label="Arrow" title="Arrow">↗</button>
-        ${[["circle", "Circle", "◯"], ["box", "Box", "▢"], ["text", "Text", "Aa"], ["timer", "Stopwatch", "⏱"]].map(([tool, label, icon]) => `<button class="${state.videoReviewDrawTool === tool ? "active" : ""}" type="button" data-review-draw-tool="${tool}" aria-pressed="${state.videoReviewDrawTool === tool}" aria-label="${label}" title="${label}">${icon}</button>`).join("")}
+        ${[["circle", "Circle", "◯"], ["box", "Box", "▢"], ["text", "Text", "Aa"], ["timer", "Stopwatch", "⏱"], ["sight", "Sight line: draw head to target at a few frames", "◉"]].map(([tool, label, icon]) => `<button class="${state.videoReviewDrawTool === tool ? "active" : ""}" type="button" data-review-draw-tool="${tool}" aria-pressed="${state.videoReviewDrawTool === tool}" aria-label="${label}" title="${label}">${icon}</button>`).join("")}
         <span class="coach-review-colour-dots" role="group" aria-label="Drawing colours">${["#ff3b30", "#ffd60a", "#30d158", "#20e3c3", "#0a84ff", "#ffffff"].map((colour) => `<button type="button" class="coach-review-colour-dot" data-review-colour-dot="${colour}" style="--dot:${colour}" aria-label="Colour ${colour}" aria-pressed="${String(state.videoReviewDrawColor).toLowerCase() === colour}"></button>`).join("")}</span>
         <label class="coach-review-colour"><input type="color" value="${escapeHtml(state.videoReviewDrawColor)}" aria-label="Drawing colour" data-review-draw-colour></label>
+        <button type="button" class="coach-review-sight-cut" data-review-sight-cut aria-pressed="false" title="The next mark starts a new target" ${state.videoReviewDrawTool === "sight" ? "" : "hidden"}>New<br>target</button>
         <button type="button" data-review-draw-undo aria-label="Undo" title="Undo">↶</button>
         <button type="button" data-review-draw-clear aria-label="Clear drawings" title="Clear drawings">🗑</button>
       </div>
@@ -20616,7 +20617,64 @@ function coachReviewCanvasPoint(canvas, event) {
   };
 }
 
+// Sight line: the coach marks head -> target at a few frames and the line glides between the
+// marks as the clip plays. A mark flagged "cut" starts a new target (bike -> landing -> next ramp):
+// the line holds the old target until that frame, then jumps.
+function sightLineAt(drawing, time) {
+  const keys = drawing?.keys || [];
+  if (!keys.length) return null;
+  const first = keys[0], last = keys[keys.length - 1];
+  if (time < first.t - 0.04 || time > last.t + 0.45) return null; // the line lingers briefly after the last mark
+  let index = 0;
+  while (index < keys.length - 1 && keys[index + 1].t <= time) index += 1;
+  const a = keys[index], b = keys[index + 1];
+  const segment = keys.slice(0, index + 1).filter((key) => key.cut).length;
+  if (!b || time <= a.t) return { head: a.head, target: a.target, segment };
+  const mix = Math.min(1, Math.max(0, (time - a.t) / Math.max(0.0001, b.t - a.t)));
+  const lerp = (from, to) => ({ x: from.x + (to.x - from.x) * mix, y: from.y + (to.y - from.y) * mix });
+  return { head: lerp(a.head, b.head), target: b.cut ? a.target : lerp(a.target, b.target), segment };
+}
+
+function addSightLineMark(view, time, head, target, cut = false) {
+  const drawings = activeCoachReviewDrawings();
+  let drawing = [...drawings].reverse().find((entry) => entry?.tool === "sight" && (entry.view || "rider") === view);
+  if (!drawing) { drawing = { view, tool: "sight", color: state.videoReviewDrawColor, keys: [] }; drawings.push(drawing); }
+  const existing = drawing.keys.findIndex((key) => Math.abs(key.t - time) < 0.021);
+  const mark = { t: time, head, target, cut: Boolean(cut) && drawing.keys.length > 0 };
+  if (existing >= 0) { mark.cut = drawing.keys[existing].cut || mark.cut; drawing.keys[existing] = mark; }
+  else drawing.keys.push(mark);
+  drawing.keys.sort((a, b) => a.t - b.t);
+  if (drawing.keys[0]) drawing.keys[0].cut = false;
+  drawing.lastMark = mark;
+  return drawing;
+}
+
+function drawSightLine(context, drawing, width, height) {
+  const time = Number(document.querySelector("#coach-review-video")?.currentTime || 0);
+  const line = sightLineAt(drawing, time);
+  if (!line) return;
+  const head = { x: line.head.x * width, y: line.head.y * height }, target = { x: line.target.x * width, y: line.target.y * height };
+  const nextColours = ["#ffd60a", "#ffffff", "#ff3b30", "#0a84ff"].filter((entry) => entry !== String(drawing.color || "").toLowerCase());
+  const colour = line.segment ? nextColours[(line.segment - 1) % nextColours.length] : (drawing.color || "#30d158");
+  const angle = Math.atan2(target.y - head.y, target.x - head.x), size = Math.max(12, width * 0.03);
+  context.save();
+  context.lineCap = "round"; context.lineJoin = "round";
+  for (const [stroke, thickness] of [["rgba(0,0,0,.55)", 6], [colour, 3]]) {
+    context.strokeStyle = stroke; context.lineWidth = thickness;
+    context.beginPath(); context.arc(head.x, head.y, size * 0.55, 0, Math.PI * 2); context.stroke();
+    context.beginPath();
+    context.moveTo(head.x + Math.cos(angle) * size * 0.55, head.y + Math.sin(angle) * size * 0.55);
+    context.lineTo(target.x, target.y);
+    context.lineTo(target.x - size * Math.cos(angle - Math.PI / 6), target.y - size * Math.sin(angle - Math.PI / 6));
+    context.moveTo(target.x, target.y);
+    context.lineTo(target.x - size * Math.cos(angle + Math.PI / 6), target.y - size * Math.sin(angle + Math.PI / 6));
+    context.stroke();
+  }
+  context.restore();
+}
+
 function drawCoachReviewShape(context, drawing, width, height) {
+  if (drawing?.tool === "sight") return drawSightLine(context, drawing, width, height);
   const points = drawing?.points || [];
   if (!points.length) return;
   const point = (entry) => ({ x: entry.x * width, y: entry.y * height });
@@ -21109,7 +21167,19 @@ function updateCoachReviewPlayerUi() {
     bubble.textContent = coachReviewFrameTime(video.currentTime);
     bubble.style.setProperty("--pos", String(video.duration ? Math.min(1, Math.max(0, video.currentTime / video.duration)) : 0));
   }
-  if (activeCoachReviewDrawings().some((drawing) => drawing?.tool === "timer")) redrawCoachReviewCanvas();
+  const live = activeCoachReviewDrawings().some((drawing) => drawing?.tool === "timer" || drawing?.tool === "sight");
+  if (live) redrawCoachReviewCanvas();
+  // timeupdate only fires a few times a second: follow the frames so a sight line glides on screen too.
+  if (live && !video.paused && !state.videoReviewLiveRaf) {
+    const tick = () => {
+      state.videoReviewLiveRaf = 0;
+      const current = document.querySelector("#coach-review-video");
+      if (!current || current.paused || current.ended) return;
+      redrawCoachReviewCanvas();
+      state.videoReviewLiveRaf = window.requestAnimationFrame(tick);
+    };
+    state.videoReviewLiveRaf = window.requestAnimationFrame(tick);
+  }
 }
 
 function bindCoachVideoReviewEditor() {
@@ -21301,7 +21371,18 @@ function bindCoachVideoReviewEditor() {
       entry.classList.toggle("active", entry === button);
       entry.setAttribute("aria-pressed", String(entry === button));
     });
+    const cut = document.querySelector("[data-review-sight-cut]");
+    if (cut) cut.hidden = state.videoReviewDrawTool !== "sight";
+    if (state.videoReviewDrawTool === "sight") {
+      if (!state.videoReviewDrawEnabled) document.querySelector("[data-review-draw-toggle]")?.click();
+      if (!state.videoReviewSightHintShown) { state.videoReviewSightHintShown = true; notify("Sight line: pause, then drag from the helmet to what he should be looking at. Do it at a few frames and the line glides between them."); }
+    }
   }));
+  const sightCut = document.querySelector("[data-review-sight-cut]");
+  const setSightCut = (on) => { state.videoReviewSightCut = Boolean(on); sightCut?.classList.toggle("active", state.videoReviewSightCut); sightCut?.setAttribute("aria-pressed", String(state.videoReviewSightCut)); };
+  setSightCut(false);
+  sightCut?.addEventListener("click", () => setSightCut(!state.videoReviewSightCut));
+  video.addEventListener("seeked", () => { if (activeCoachReviewDrawings().some((drawing) => drawing?.tool === "sight")) redrawCoachReviewCanvas(); });
   const markColourDots = () => document.querySelectorAll("[data-review-colour-dot]").forEach((dot) => dot.setAttribute("aria-pressed", String(dot.dataset.reviewColourDot === String(state.videoReviewDrawColor).toLowerCase())));
   document.querySelector("[data-review-draw-colour]")?.addEventListener("input", (event) => { state.videoReviewDrawColor = event.target.value; markColourDots(); });
   document.querySelectorAll("[data-review-colour-dot]").forEach((dot) => dot.addEventListener("click", () => {
@@ -21331,7 +21412,15 @@ function bindCoachVideoReviewEditor() {
   document.querySelector("[data-review-overlay]")?.addEventListener("click", () => { state.videoReviewOverlay = !state.videoReviewOverlay; applyOverlay(); });
   document.querySelector("[data-review-overlay-opacity]")?.addEventListener("input", (event) => { state.videoReviewOverlayOpacity = Number(event.target.value) / 100; applyOverlay(); });
   applyOverlay();
-  document.querySelector("[data-review-draw-undo]")?.addEventListener("click", () => { activeCoachReviewDrawings().pop(); redrawCoachReviewCanvas(); });
+  document.querySelector("[data-review-draw-undo]")?.addEventListener("click", () => {
+    const drawings = activeCoachReviewDrawings(), last = drawings[drawings.length - 1];
+    if (last?.tool === "sight" && last.keys.length > 1) {
+      const index = last.keys.indexOf(last.lastMark);
+      last.keys.splice(index >= 0 ? index : last.keys.length - 1, 1);
+      last.keys[0].cut = false; last.lastMark = null;
+    } else drawings.pop();
+    redrawCoachReviewCanvas();
+  });
   document.querySelector("[data-review-draw-clear]")?.addEventListener("click", () => { state.videoReviewDrawings.set(state.videoReviewActiveRequestId, []); redrawCoachReviewCanvas(); });
   let activePointerId = null;
   for (const { canvas, view } of panes) {
@@ -21352,7 +21441,8 @@ function bindCoachVideoReviewEditor() {
       }
       activePointerId = event.pointerId;
       canvas.setPointerCapture?.(event.pointerId);
-      state.videoReviewDraftDrawing = { view, tool: state.videoReviewDrawTool, color: state.videoReviewDrawColor, points: [coachReviewCanvasPoint(canvas, event)] };
+      const sight = state.videoReviewDrawTool === "sight";
+      state.videoReviewDraftDrawing = { view, tool: sight ? "arrow" : state.videoReviewDrawTool, sight, color: state.videoReviewDrawColor, points: [coachReviewCanvasPoint(canvas, event)] };
       redrawCoachReviewCanvas();
     });
     canvas.addEventListener("pointermove", event => {
@@ -21366,7 +21456,15 @@ function bindCoachVideoReviewEditor() {
     });
     canvas.addEventListener("pointerup", event => {
       if (!matchesPointer(event)) return;
-      activeCoachReviewDrawings().push(state.videoReviewDraftDrawing);
+      const finished = state.videoReviewDraftDrawing;
+      if (finished.sight) {
+        const [from, to] = [finished.points[0], finished.points[finished.points.length - 1]];
+        // A tap is not a mark: the line needs a head and a target.
+        if (Math.hypot(to.x - from.x, to.y - from.y) > 0.02) {
+          addSightLineMark(view, Number(video.currentTime || 0), from, to, state.videoReviewSightCut);
+          setSightCut(false);
+        }
+      } else activeCoachReviewDrawings().push(finished);
       state.videoReviewDraftDrawing = null;
       activePointerId = null;
       if (canvas.hasPointerCapture?.(event.pointerId)) canvas.releasePointerCapture(event.pointerId);

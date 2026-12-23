@@ -13755,3 +13755,8 @@ html:not([data-theme="light"]) #app .coach-shell #view .coach-challenges-page #c
 .coach-review-previous strong { display: block; margin: 3px 0; font: 700 .92rem var(--body); }
 .coach-review-previous p { margin: 0; color: #c5cdca; font-size: .88rem; line-height: 1.4; white-space: pre-wrap; }
 .coach-review-previous p.is-empty { color: #8a9591; }
+
+/* ---- Sight line tool ---- */
+body .coach-review-analysis-tools .coach-review-sight-cut { width: 40px !important; min-width: 0 !important; height: auto !important; min-height: 34px !important; padding: 4px 1px !important; border: 1px solid rgba(255,255,255,.3) !important; border-radius: 9px !important; font: 800 8px/1.15 var(--body) !important; letter-spacing: .02em; text-transform: uppercase; white-space: normal; overflow: hidden; color: #fff; }
+body .coach-review-analysis-tools .coach-review-sight-cut.active { background: #ffd60a; border-color: #ffd60a; color: #1a1500; }
+body .coach-review-analysis-tools .coach-review-sight-cut[hidden] { display: none; }
