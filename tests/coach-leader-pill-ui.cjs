@@ -18,8 +18,8 @@ function fn(start) {
 
 // The shell only gives coaches the button, never riders, parents or recovery mode.
 assert.match(source, /\$\{!recovery && isCoachRole\(role\) \? coachLeaderPillHtml\(\) : ""\}/, 'Shell adds the button for coaches only');
-assert.match(source, /#coach-leader-pill"\)\?\.addEventListener\("click", \(\) => navigate\("board"\)\)/, 'Button opens the Board');
-assert.match(source, /classList\.toggle\("is-current", view === "board"\);\n  refreshCoachLeaderPill\(\);/, 'navigate marks the Board and refreshes the leader');
+assert.match(source, /leaderPill\.addEventListener\("click", \(\) => navigate\("board"\)\)/, 'Button opens the Board');
+assert.match(source, /leaderPill\.classList\.toggle\("is-current", view === "board"\);\n    refreshCoachLeaderPill\(\);/, 'navigate marks the Board and refreshes the leader');
 
 const fixture = `
 const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');

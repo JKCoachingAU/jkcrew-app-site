@@ -8,7 +8,7 @@ const extract = name => {
   assert(start >= 0, `Actual ${name} exists`);
   const tail = app.slice(start); return tail.slice(0, tail.indexOf('\n}') + 2);
 };
-const functions = ['authHeroMarkup','authFeaturesMarkup', 'readInviteLink', 'loadTeamSettings', 'readCachedTeamSettings', 'validTimeZone', 'renderAuth', 'handleAuth', 'beginAuthFormRequest', 'showAuthFormMessage', 'signupInviteMessage', 'signupErrorMessage', 'isTransientRequestError', 'setButtonBusy', 'coachAccountBlocked', 'refreshCoachAccountAccess', 'renderCoachApprovalScreen', 'startCoachApprovalWatch', 'handleSession', 'renderShell', 'navigate', 'renderTeams', 'setCoachAccountAccess'];
+const functions = ['authHeroMarkup','authFeaturesMarkup', 'readInviteLink', 'loadTeamSettings', 'readCachedTeamSettings', 'validTimeZone', 'renderAuth', 'handleAuth', 'beginAuthFormRequest', 'showAuthFormMessage', 'signupInviteMessage', 'signupErrorMessage', 'isTransientRequestError', 'setButtonBusy', 'coachAccountBlocked', 'refreshCoachAccountAccess', 'renderCoachApprovalScreen', 'startCoachApprovalWatch', 'handleSession', 'renderShell', 'coachLeaderPillHtml', 'coachLeaderFromRows', 'coachLeaderPillKey', 'applyCoachLeaderPill', 'refreshCoachLeaderPill', 'navigate', 'renderTeams', 'setCoachAccountAccess'];
 const screenshots = process.env.JKCREW_SCREENSHOT_DIR;
 if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
 (async () => {

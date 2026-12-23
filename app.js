@@ -2787,8 +2787,11 @@ function renderShell() {
     navigate(button.dataset.view);
   }));
   document.querySelector("#notification-centre-bell")?.addEventListener("click", showNotificationDrawer);
-  document.querySelector("#coach-leader-pill")?.addEventListener("click", () => navigate("board"));
-  applyCoachLeaderPill(state.coachLeaderPill?.key === coachLeaderPillKey() ? state.coachLeaderPill.leader : null);
+  const leaderPill = document.querySelector("#coach-leader-pill");
+  if (leaderPill) {
+    leaderPill.addEventListener("click", () => navigate("board"));
+    applyCoachLeaderPill(state.coachLeaderPill?.key === coachLeaderPillKey() ? state.coachLeaderPill.leader : null);
+  }
   if (recovery) document.querySelector("#sign-out")?.addEventListener("click", signOutCurrentDevice);
   setSyncStatus();
   if (isCoachRole(role) && !recovery) void refreshReviewWaitingCount();
@@ -3438,8 +3441,11 @@ async function navigate(view, options = {}) {
     const isSubnav = button.classList.contains("nav-sub-btn");
     button.classList.toggle("active", buttonView === view || (!isSubnav && buttonActiveView === activeView));
   });
-  document.querySelector("#coach-leader-pill")?.classList.toggle("is-current", view === "board");
-  refreshCoachLeaderPill();
+  const leaderPill = document.querySelector("#coach-leader-pill");
+  if (leaderPill) {
+    leaderPill.classList.toggle("is-current", view === "board");
+    refreshCoachLeaderPill();
+  }
   const loadingToken = setLoading();
   const renders = {
     home: riderRecoveryActive() ? renderRiderRecoveryHome : state.profile?.role === "parent" ? renderParentHome : renderAthleteHome,

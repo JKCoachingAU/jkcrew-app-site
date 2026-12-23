@@ -18,7 +18,8 @@ const names = [
   'showRiderAccessMessage', 'refreshRiderFeatureAccess', 'closeRestrictedRiderFeatures',
   'guardRiderFeatureInteraction', 'renderRiderRecoveryHome', 'renderRecoveryCoach',
   'riderHasUciPoints', 'primaryNavButtonHtml', 'updateRiderUciNavigation', 'loadRiderUciNavigation',
-  'renderShell', 'navigate', 'resetPageExpansions', 'closeJkcYard',
+  'renderShell', 'coachLeaderPillHtml', 'coachLeaderFromRows', 'coachLeaderPillKey', 'applyCoachLeaderPill', 'refreshCoachLeaderPill',
+  'navigate', 'resetPageExpansions', 'closeJkcYard',
   'setupRealtimeSync', 'scheduleRealtimeRefresh', 'mountStartupPrompts',
   'refreshLiveRunInvites',
 ];
