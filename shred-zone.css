@@ -106,6 +106,7 @@
 }
 #app .shred-zone-card--yard { --card-tone: #b39bff; --card-wash: #9474f824; --card-border: #514566; }
 #app .shred-zone-card--tricks { --card-tone: #75bcff; --card-wash: #329fff1b; --card-border: #38546c; }
+#app .shred-zone-card--parks { --card-tone: #ffb36b; --card-wash: #ff9d4a1f; --card-border: #6a4d34; }
 .shred-zone-card::before { content: ""; position: absolute; inset: 0 26px auto; height: 2px; background: var(--card-tone); opacity: .7; }
 .shred-zone-card__top { display: flex; align-items: center; justify-content: space-between; width: 100%; color: var(--card-tone); }
 .shred-zone-card__number { font: 500 11px/1 var(--mono); letter-spacing: .08em; opacity: .85; }

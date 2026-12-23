@@ -1,0 +1,104 @@
+name: Update Park Finder parks
+
+on:
+  schedule:
+    # Weekly: parks change slowly, and Overpass is a shared free service.
+    - cron: '37 16 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-skateparks
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'JKCoachingAU/jkcrew-app-site' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the published application source
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Fetch and validate parks from OpenStreetMap
+        run: node tools/update-skateparks.mjs --output /tmp/skateparks
+
+      - name: Publish the validated parks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          import { COUNTRIES, validate } from './tools/update-skateparks.mjs';
+
+          const repository = process.env.GITHUB_REPOSITORY;
+          if (repository !== 'JKCoachingAU/jkcrew-app-site') throw new Error('Unexpected repository');
+          const branch = 'skateparks';
+
+          const api = async (suffix, method = 'GET', body) => {
+            const response = await fetch(`https://api.github.com/repos/${repository}/${suffix}`, {
+              method,
+              headers: {
+                Authorization: `Bearer ${process.env.GH_TOKEN}`,
+                Accept: 'application/vnd.github+json',
+                'X-GitHub-Api-Version': '2022-11-28',
+                'Content-Type': 'application/json',
+              },
+              body: body === undefined ? undefined : JSON.stringify(body),
+              signal: AbortSignal.timeout(30_000),
+            });
+            return { status: response.status, ok: response.ok, data: await response.json() };
+          };
+          const requireSuccess = (result, operation) => {
+            if (!result.ok) throw new Error(`${operation} failed (HTTP ${result.status})`);
+            return result.data;
+          };
+
+          // Validate every country before changing anything. A failed run leaves
+          // the last good parks in place.
+          const files = COUNTRIES.map(iso => {
+            const content = readFileSync(`/tmp/skateparks/${iso}.json`, 'utf8');
+            if (Buffer.byteLength(content) > 4_000_000) throw new Error(`${iso} park file is unexpectedly large`);
+            const data = validate(JSON.parse(content));
+            const checkedAt = Date.parse(data.checkedAt);
+            if (!(checkedAt > Date.now() - 6 * 3_600_000 && checkedAt < Date.now() + 300_000)) throw new Error(`${iso} was not checked during this run`);
+            return { iso, path: `${iso}.json`, content, count: data.parks.length };
+          });
+
+          const ref = await api(`git/ref/heads/${branch}`);
+          if (ref.status === 404) {
+            const main = requireSuccess(await api('git/ref/heads/main'), 'Reading main ref');
+            requireSuccess(await api('git/refs', 'POST', { ref: `refs/heads/${branch}`, sha: main.object.sha }), 'Creating parks data branch');
+          } else {
+            requireSuccess(ref, 'Reading parks data branch');
+          }
+
+          for (const file of files) {
+            const existing = await api(`contents/${file.path}?ref=${branch}`);
+            if (!existing.ok && existing.status !== 404) requireSuccess(existing, `Reading ${file.path}`);
+            const result = await api(`contents/${file.path}`, 'PUT', {
+              message: `Refresh Park Finder parks: ${file.iso} (${file.count})`,
+              branch,
+              content: Buffer.from(file.content).toString('base64'),
+              ...(existing.ok ? { sha: existing.data.sha } : {}),
+            });
+            // A SHA conflict is never force-overwritten; next week's run retries.
+            requireSuccess(result, `Publishing ${file.path}`);
+          }
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            files.map(file => `- ${file.iso}: ${file.count} parks`).join('\n') +
+            '\n\nPublished to the skateparks data branch. Data © OpenStreetMap contributors (ODbL). App source and rider data are unchanged.\n');
+          NODE

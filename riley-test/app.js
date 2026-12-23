@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.243";
+const RELEASE_VERSION = "2.14.244";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -594,18 +594,18 @@ function coachPrimaryView(view = "") {
   if (view === "videoReviews") return "videoReviews";
   if (["crew", "student", "studentPreview", "parentPreview", "recovery", "teams"].includes(view)) return "crew";
   if (["coachTools", "sessionTracker", "planner", "tricktionary", "contests", "uciSchedule", "uciTracker", "pastEvents"].includes(view)) return "coachTools";
-  if (["more", "bikeGarage", "shredZone", "jkcYard", "trickTracker", "adminRecords", "parents", "board", "profile", "publicProfile"].includes(view)) return "more";
+  if (["more", "bikeGarage", "shredZone", "jkcYard", "trickTracker", "parkFinder", "adminRecords", "parents", "board", "profile", "publicProfile"].includes(view)) return "more";
   return "command";
 }
 
 function parentPrimaryView(view = "") {
   if (view === "uciSchedule") return "uciTracker";
-  if (["profile", "tricktionary", "bikeGarage", "shredZone", "jkcYard", "trickTracker"].includes(view)) return "parentMore";
+  if (["profile", "tricktionary", "bikeGarage", "shredZone", "jkcYard", "trickTracker", "parkFinder"].includes(view)) return "parentMore";
   return view;
 }
 
 function athletePrimaryView(view = "") {
-  if (["bikeGarage", "shredZone", "jkcYard", "trickTracker"].includes(view)) return "home";
+  if (["bikeGarage", "shredZone", "jkcYard", "trickTracker", "parkFinder"].includes(view)) return "home";
   if (["uciSchedule", "uciTracker"].includes(view)) return "uciTracker";
   return view === "coaching" ? "home" : view;
 }
@@ -3393,6 +3393,7 @@ async function navigate(view, options = {}) {
   clearInterval(state.timer);
   if (previousView === "bikeGarage" && view !== previousView && typeof JKCrewBikeGarage !== "undefined") JKCrewBikeGarage.destroy();
   if (previousView === "jkcYard") closeJkcYard();
+  if (previousView === "parkFinder" && view !== previousView) { state.parkFinderCleanup?.(); state.parkFinderCleanup = null; }
   stopRunPlayback();
   if (view !== previousView) closeAthleteReviewViewer();
   if (["contests", "pastEvents"].includes(previousView) && view !== previousView) {
@@ -3414,7 +3415,7 @@ async function navigate(view, options = {}) {
     clearInterval(state.sessionViewerClock);
     state.sessionViewerClock = null;
   }
-  if (previousView === "shredZone" && ["bikeGarage", "tricktionary", "jkcYard", "trickTracker"].includes(view)) state.shredZoneReturn = view;
+  if (previousView === "shredZone" && ["bikeGarage", "tricktionary", "jkcYard", "trickTracker", "parkFinder"].includes(view)) state.shredZoneReturn = view;
   else if (view !== previousView) state.shredZoneReturn = null;
   resetPageExpansions(options);
   state.view = view;
@@ -3460,6 +3461,7 @@ async function navigate(view, options = {}) {
     shredZone: renderShredZone,
     jkcYard: renderJkcYard,
     trickTracker: renderTrickTracker,
+    parkFinder: renderParkFinder,
     adminRecords: renderCoachAdminRecords,
     planner: renderPlanner,
     parents: renderParents,
@@ -13628,6 +13630,7 @@ function shredZoneIcon(name) {
     back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
     tracker: '<path d="M4 6h3v3H4zM4 11h3v3H4zM4 16h3v3H4zM10 7.5h10M10 12.5h10M10 17.5h6M4.8 7.6l.8.8 1.6-1.8"/>',
     zone: '<path d="m13 2-9 12h7l-1 8L21 9h-8l1-7Z"/>',
+    parks: '<path d="M12 21.5s-6.8-5.8-6.8-11.2a6.8 6.8 0 0 1 13.6 0c0 5.4-6.8 11.2-6.8 11.2Z"/><path d="M8.6 12.6c2.2 0 3.9-1.7 3.9-3.9V8h3"/>',
   };
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.zone}</svg>`;
 }
@@ -13641,11 +13644,31 @@ function renderShredZone() {
     ["jkcYard", "yard", "JKC YARD", "Drop in and ride your own BMX playground.", "Play Yard"],
     ["tricktionary", "tricks", "TRICKTIONARY", "Your landed tricks. Your growing bag of moves.", "Explore tricks"],
     ["trickTracker", "tracker", "TRICK TRACKER", "Every trick by level. See what you've landed and what's next.", "Open tracker"],
+    ["parkFinder", "parks", "PARK FINDER", "Find parks to ride. Save favourites. Plan a trip.", "Find parks"],
   ];
   const root = document.querySelector("#view");
-  root.innerHTML = `<section class="shred-zone-page"><header class="shred-zone-header"><button class="shred-zone-back" type="button" data-shred-back aria-label="Back to home">${shredZoneIcon("back")}</button><div><div class="eyebrow">YOUR SPACE TO RIDE</div><h1>SHRED <span>ZONE</span></h1><p>Build your setup. Drop into the Yard. Grow your trick library.</p></div></header><div class="shred-zone-grid shred-zone-grid--four">${destinations.map(([view, icon, title, description, action], index) => `<button class="shred-zone-card shred-zone-card--${icon}" type="button" data-shred-destination="${view}"><span class="shred-zone-card__top"><span class="shred-zone-card__number">0${index + 1}</span><span class="shred-zone-card__arrow">${shredZoneIcon("arrow")}</span></span><span class="shred-zone-card__icon">${shredZoneIcon(icon)}</span><strong>${title}</strong><span class="shred-zone-card__description">${description}</span><span class="shred-zone-card__action">${action}${shredZoneIcon("arrow")}</span></button>`).join("")}</div></section>`;
+  root.innerHTML = `<section class="shred-zone-page"><header class="shred-zone-header"><button class="shred-zone-back" type="button" data-shred-back aria-label="Back to home">${shredZoneIcon("back")}</button><div><div class="eyebrow">YOUR SPACE TO RIDE</div><h1>SHRED <span>ZONE</span></h1><p>Build your setup. Drop into the Yard. Grow your trick library. Find your next park.</p></div></header><div class="shred-zone-grid shred-zone-grid--five">${destinations.map(([view, icon, title, description, action], index) => `<button class="shred-zone-card shred-zone-card--${icon}" type="button" data-shred-destination="${view}"><span class="shred-zone-card__top"><span class="shred-zone-card__number">0${index + 1}</span><span class="shred-zone-card__arrow">${shredZoneIcon("arrow")}</span></span><span class="shred-zone-card__icon">${shredZoneIcon(icon)}</span><strong>${title}</strong><span class="shred-zone-card__description">${description}</span><span class="shred-zone-card__action">${action}${shredZoneIcon("arrow")}</span></button>`).join("")}</div></section>`;
   root.querySelector('[data-shred-back]').onclick = () => navigate(isCoachRole(state.profile?.role) ? "more" : "home");
   root.querySelectorAll('[data-shred-destination]').forEach(button => { button.onclick = () => navigate(button.dataset.shredDestination); });
+}
+
+// Park Finder: parks to ride near the person, their favourites and saved trips.
+// Parks are public OpenStreetMap data; favourites and trips are private to the
+// signed-in account (park_favourites / park_trips). See park-finder.js.
+function renderParkFinder() {
+  const userId = state.user?.id;
+  if (!userId) return navigate("home");
+  const root = document.querySelector("#view");
+  const head = `<header class="pf-header"><button class="shred-zone-back" type="button" data-pf-back aria-label="Back to Shred Zone">${shredZoneIcon("back")}</button><div><div class="eyebrow">SHRED ZONE</div><h1>PARK <span>FINDER</span></h1><p>Find parks to ride, save your favourites and plan a trip.</p></div></header>`;
+  const onBack = () => navigate("shredZone");
+  if (typeof JKCrewParkFinder === "undefined") {
+    root.innerHTML = `<section class="park-finder-page">${head}<div class="pf-empty" role="alert"><strong>Couldn't open Park Finder</strong><p>Check your connection and try again.</p><button class="pf-btn" type="button" data-pf-retry-open>Try again</button></div></section>`;
+    root.querySelector("[data-pf-back]").onclick = onBack;
+    root.querySelector("[data-pf-retry-open]").onclick = () => window.location.reload();
+    return;
+  }
+  state.parkFinderCleanup?.();
+  state.parkFinderCleanup = JKCrewParkFinder.mount({ root, client, userId, headHtml: head, onBack });
 }
 
 // Trick Tracker: the JKC trick list by level, filled in from the rider's landed

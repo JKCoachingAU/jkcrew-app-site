@@ -95,7 +95,7 @@ ${tricktionary}
       const count = requests.length;
       eq(await page.locator('[data-open-shred-zone] strong').textContent(), 'SHRED ZONE', 'Home entry renamed');
       await page.click('[data-open-shred-zone]');
-      eq(await page.locator('[data-shred-destination]').evaluateAll(items => items.map(item => [item.dataset.shredDestination, item.querySelector('strong').textContent])), [['bikeGarage','JKC GARAGE'],['jkcYard','JKC YARD'],['tricktionary','TRICKTIONARY'],['trickTracker','TRICK TRACKER']], 'Four exact destinations');
+      eq(await page.locator('[data-shred-destination]').evaluateAll(items => items.map(item => [item.dataset.shredDestination, item.querySelector('strong').textContent])), [['bikeGarage','JKC GARAGE'],['jkcYard','JKC YARD'],['tricktionary','TRICKTIONARY'],['trickTracker','TRICK TRACKER'],['parkFinder','PARK FINDER']], 'Five exact destinations');
       eq(requests.length, count, 'No game request before Yard entry');
       await page.click('[data-shred-destination="bikeGarage"]');
       eq(await page.evaluate(() => state.shredZoneReturn), 'bikeGarage', 'Actual return tracking selects garage');
