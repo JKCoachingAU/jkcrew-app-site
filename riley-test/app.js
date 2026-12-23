@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.242";
+const RELEASE_VERSION = "2.14.243";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -20629,10 +20629,208 @@ function sightLineAt(drawing, time) {
   while (index < keys.length - 1 && keys[index + 1].t <= time) index += 1;
   const a = keys[index], b = keys[index + 1];
   const segment = keys.slice(0, index + 1).filter((key) => key.cut).length;
+  const track = drawing.track;
+  if (track?.length > 1 && time >= track[0].t && time <= track[track.length - 1].t) {
+    // Followed path: one sample per frame between the marks.
+    const position = (time - track[0].t) / Math.max(0.0001, track[track.length - 1].t - track[0].t) * (track.length - 1);
+    const low = Math.min(track.length - 2, Math.max(0, Math.floor(position))), part = position - low;
+    const from = track[low], to = track[low + 1];
+    const blend = (p, q) => ({ x: p.x + (q.x - p.x) * part, y: p.y + (q.y - p.y) * part });
+    // Never glide the target across a jump: hold it until the new-target frame.
+    return { head: blend(from.head, to.head), target: to.jump ? from.target : blend(from.target, to.target), segment };
+  }
   if (!b || time <= a.t) return { head: a.head, target: a.target, segment };
   const mix = Math.min(1, Math.max(0, (time - a.t) / Math.max(0.0001, b.t - a.t)));
   const lerp = (from, to) => ({ x: from.x + (to.x - from.x) * mix, y: from.y + (to.y - from.y) * mix });
   return { head: lerp(a.head, b.head), target: b.cut ? a.target : lerp(a.target, b.target), segment };
+}
+
+// Follow assist. Between the coach's marks, each end of the line follows what it was placed on
+// (helmet, bike, landing) frame by frame, instead of gliding in a straight line while the rider
+// and camera move. Every mark stays exact: the path is followed forwards from one mark and
+// backwards from the next, and the two are blended, so it can only wander between marks.
+async function trackSightLine(drawing, onProgress = null) {
+  if (!drawing) return false;
+  const run = drawing.trackRun = (drawing.trackRun || 0) + 1;
+  const keys = drawing.keys || [];
+  drawing.track = null;
+  const video = document.querySelector(drawing.view === "reference" ? "#coach-review-reference-video" : "#coach-review-video");
+  const canvas = document.getElementById(drawing.view === "reference" ? "coach-review-reference-canvas" : "coach-review-canvas");
+  const span = keys.length > 1 ? keys[keys.length - 1].t - keys[0].t : 0;
+  if (!video?.videoWidth || !canvas || span <= 0.05 || span > 8) return false;
+  const FPS = 30, count = Math.max(1, Math.round(span * FPS)), start = keys[0].t;
+  const timeAt = (index) => start + (span * index) / count;
+  // Where the clip's picture sits inside the drawing canvas (object-fit: contain, plus any zoom).
+  const cr = canvas.getBoundingClientRect(), vr = video.getBoundingClientRect();
+  const fit = Math.min(vr.width / video.videoWidth, vr.height / video.videoHeight);
+  const pw = video.videoWidth * fit, ph = video.videoHeight * fit;
+  const px = vr.left + (vr.width - pw) / 2 - cr.left, py = vr.top + (vr.height - ph) / 2 - cr.top;
+  const scale = 480 / Math.max(video.videoWidth, video.videoHeight);
+  const W = Math.max(8, Math.round(video.videoWidth * scale)), H = Math.max(8, Math.round(video.videoHeight * scale));
+  const toFrame = (point) => ({ x: ((point.x * cr.width - px) / pw) * W, y: ((point.y * cr.height - py) / ph) * H });
+  const toCanvas = (point) => ({ x: ((point.x / W) * pw + px) / cr.width, y: ((point.y / H) * ph + py) / cr.height });
+  // Grab each frame once (greyscale), from a hidden copy of the clip so the player is left alone.
+  if (drawing.frameSource !== video.currentSrc || drawing.frameSize !== `${W}x${H}`) { drawing.frames = new Map(); drawing.frameSource = video.currentSrc; drawing.frameSize = `${W}x${H}`; }
+  const frames = drawing.frames;
+  let probe = state.videoReviewSightProbe;
+  if (!probe || probe.dataset.source !== video.currentSrc) {
+    probe = document.createElement("video");
+    probe.muted = true; probe.playsInline = true; probe.preload = "auto"; probe.dataset.source = video.currentSrc; probe.src = video.currentSrc;
+    state.videoReviewSightProbe = probe;
+    await new Promise((resolve) => { probe.addEventListener("loadeddata", resolve, { once: true }); probe.addEventListener("error", resolve, { once: true }); setTimeout(resolve, 4000); });
+  }
+  if (probe.readyState < 2) return false;
+  const grab = document.createElement("canvas"); grab.width = W; grab.height = H;
+  const grabContext = grab.getContext("2d", { willReadFrequently: true });
+  const frameKey = (index) => Math.round(timeAt(index) * 1000);
+  for (let index = 0; index <= count; index += 1) {
+    if (drawing.trackRun !== run) return false;
+    if (frames.has(frameKey(index))) continue;
+    const at = Math.min(Math.max(0, timeAt(index)), Math.max(0, (probe.duration || timeAt(index)) - 0.001));
+    await new Promise((resolve) => { const done = () => { probe.removeEventListener("seeked", done); resolve(); }; probe.addEventListener("seeked", done); setTimeout(done, 1500); probe.currentTime = at; });
+    grabContext.drawImage(probe, 0, 0, W, H);
+    const rgba = grabContext.getImageData(0, 0, W, H).data, grey = new Uint8Array(W * H);
+    for (let i = 0, j = 0; i < grey.length; i += 1, j += 4) grey[i] = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8;
+    frames.set(frameKey(index), grey);
+    onProgress?.(index / count);
+  }
+  if (drawing.trackRun !== run) return false;
+  // Follow one point from frame to frame: find where the small patch around it went, searching
+  // around where the straight glide says it should be. A weak match keeps the glide's guess.
+  const HALF = 4, RADIUS = 26;
+  const follow = (from, fromIndex, toIndex, guide) => {
+    const path = new Array(Math.abs(toIndex - fromIndex) + 1), step = toIndex > fromIndex ? 1 : -1;
+    let position = { x: from.x, y: from.y }, velocity = null;
+    path[0] = position;
+    for (let index = fromIndex + step, n = 1; step > 0 ? index <= toIndex : index >= toIndex; index += step, n += 1) {
+      const previous = frames.get(frameKey(index - step)), current = frames.get(frameKey(index));
+      // Guess: half the straight glide, half "keep moving as it just did".
+      const glide = { x: guide(index).x - guide(index - step).x, y: guide(index).y - guide(index - step).y };
+      const move = velocity ? { x: (glide.x + velocity.x) / 2, y: (glide.y + velocity.y) / 2 } : glide;
+      const predicted = { x: position.x + move.x, y: position.y + move.y };
+      const cx = Math.round(position.x), cy = Math.round(position.y), gx = Math.round(predicted.x), gy = Math.round(predicted.y);
+      let best = -2, bestX = gx, bestY = gy;
+      if (cx - HALF >= 0 && cy - HALF >= 0 && cx + HALF < W && cy + HALF < H) {
+        let mean = 0; const size = (HALF * 2 + 1) ** 2;
+        for (let y = -HALF; y <= HALF; y += 1) for (let x = -HALF; x <= HALF; x += 1) mean += previous[(cy + y) * W + cx + x];
+        mean /= size;
+        let spread = 0;
+        for (let y = -HALF; y <= HALF; y += 1) for (let x = -HALF; x <= HALF; x += 1) spread += (previous[(cy + y) * W + cx + x] - mean) ** 2;
+        if (spread > size * 9) {
+          for (let oy = -RADIUS; oy <= RADIUS; oy += 1) for (let ox = -RADIUS; ox <= RADIUS; ox += 1) {
+            const tx = gx + ox, ty = gy + oy;
+            if (tx - HALF < 0 || ty - HALF < 0 || tx + HALF >= W || ty + HALF >= H) continue;
+            let sum = 0;
+            for (let y = -HALF; y <= HALF; y += 1) for (let x = -HALF; x <= HALF; x += 1) sum += current[(ty + y) * W + tx + x];
+            const other = sum / size;
+            let cross = 0, otherSpread = 0;
+            for (let y = -HALF; y <= HALF; y += 1) for (let x = -HALF; x <= HALF; x += 1) {
+              const a = previous[(cy + y) * W + cx + x] - mean, b = current[(ty + y) * W + tx + x] - other;
+              cross += a * b; otherSpread += b * b;
+            }
+            // Slight pull towards the guess, so a plain background does not send the point wandering.
+            const score = cross / Math.sqrt(spread * otherSpread + 1) - 0.0003 * (ox * ox + oy * oy);
+            if (score > best) { best = score; bestX = tx; bestY = ty; }
+          }
+        }
+      }
+      const next = best > 0.45 ? { x: bestX, y: bestY } : predicted;
+      velocity = { x: next.x - position.x, y: next.y - position.y };
+      position = next;
+      path[n] = position;
+    }
+    return path;
+  };
+  // Camera movement between neighbouring frames: the shift that best lines up the whole picture.
+  // A point on the ground (a landing, the next ramp) moves with it.
+  const SMALL = 4, sw = Math.floor(W / SMALL), sh = Math.floor(H / SMALL);
+  const shrink = (frame) => {
+    const out = new Uint8Array(sw * sh);
+    for (let y = 0; y < sh; y += 1) for (let x = 0; x < sw; x += 1) {
+      let sum = 0;
+      for (let dy = 0; dy < SMALL; dy += 1) for (let dx = 0; dx < SMALL; dx += 1) sum += frame[(y * SMALL + dy) * W + x * SMALL + dx];
+      out[y * sw + x] = sum / (SMALL * SMALL);
+    }
+    return out;
+  };
+  const small = [];
+  for (let index = 0; index <= count; index += 1) small.push(shrink(frames.get(frameKey(index))));
+  const camera = [{ x: 0, y: 0 }]; // cumulative shift of the background, in frame pixels
+  for (let index = 1; index <= count; index += 1) {
+    const before = small[index - 1], after = small[index], reach = 9, margin = reach + 1;
+    let best = Infinity, bx = 0, by = 0;
+    for (let oy = -reach; oy <= reach; oy += 1) for (let ox = -reach; ox <= reach; ox += 1) {
+      let cost = 0;
+      for (let y = margin; y < sh - margin; y += 2) for (let x = margin; x < sw - margin; x += 2) cost += Math.abs(before[y * sw + x] - after[(y + oy) * sw + x + ox]);
+      cost += (ox * ox + oy * oy) * 2; // prefer the smaller shift on a tie
+      if (cost < best) { best = cost; bx = ox; by = oy; }
+    }
+    // Refine to single frame pixels around the coarse answer.
+    const a = frames.get(frameKey(index - 1)), b = frames.get(frameKey(index)), pad = (reach + 1) * SMALL + 4;
+    let fine = Infinity, fx = bx * SMALL, fy = by * SMALL;
+    for (let oy = by * SMALL - 3; oy <= by * SMALL + 3; oy += 1) for (let ox = bx * SMALL - 3; ox <= bx * SMALL + 3; ox += 1) {
+      let cost = 0;
+      for (let y = pad; y < H - pad; y += 5) for (let x = pad; x < W - pad; x += 5) cost += Math.abs(a[y * W + x] - b[(y + oy) * W + x + ox]);
+      if (cost < fine) { fine = cost; fx = ox; fy = oy; }
+    }
+    camera.push({ x: camera[index - 1].x + fx, y: camera[index - 1].y + fy });
+    if (index % 12 === 0) { await new Promise((resolve) => setTimeout(resolve, 0)); if (drawing.trackRun !== run) return false; }
+  }
+  const samples = new Array(count + 1);
+  const indexOf = (time) => Math.min(count, Math.max(0, Math.round(((time - start) / span) * count)));
+  for (let k = 0; k < keys.length - 1; k += 1) {
+    const a = keys[k], b = keys[k + 1], ia = indexOf(a.t), ib = indexOf(b.t);
+    if (ib <= ia) continue;
+    const line = (from, to) => (index) => { const m = (index - ia) / (ib - ia); return { x: from.x + (to.x - from.x) * m, y: from.y + (to.y - from.y) * m }; };
+    // Three readings of how a point moves between two marks: it stays put on screen (rider held
+    // in a follow-cam), it moves with the background (a spot on the ground), or it follows its own
+    // patch. Each is run forwards from this mark and backwards from the next; the one that lands
+    // closest to the coach's other mark wins, and the leftover is spread evenly along the path.
+    const steps = ib - ia;
+    const withCamera = (from, fromIndex) => (n, direction) => { const index = fromIndex + direction * n; return { x: from.x + camera[index].x - camera[fromIndex].x, y: from.y + camera[index].y - camera[fromIndex].y }; };
+    const both = (from, to) => {
+      const options = [
+        { forward: Array.from({ length: steps + 1 }, () => from), backward: Array.from({ length: steps + 1 }, () => to) },
+        { forward: Array.from({ length: steps + 1 }, (_, n) => withCamera(from, ia)(n, 1)), backward: Array.from({ length: steps + 1 }, (_, n) => withCamera(to, ib)(n, -1)) },
+        { forward: follow(from, ia, ib, line(from, to)), backward: follow(to, ib, ia, line(from, to)) },
+      ];
+      const miss = (option) => Math.hypot(option.forward[steps].x - to.x, option.forward[steps].y - to.y) + Math.hypot(option.backward[steps].x - from.x, option.backward[steps].y - from.y);
+      const chosen = options.reduce((winner, option) => (miss(option) < miss(winner) - 0.5 ? option : winner), options[0]);
+      return chosen.forward.map((point, n) => { const m = n / steps, back = chosen.backward[steps - n]; return { x: point.x * (1 - m) + back.x * m, y: point.y * (1 - m) + back.y * m }; });
+    };
+    // Before a jump there is no second mark for the old target: let it ride with the camera,
+    // unless it barely moved on screen (the bike, held in a follow-cam).
+    const hold = (from) => Array.from({ length: steps + 1 }, (_, n) => withCamera(from, ia)(n, 1));
+    const ha = toFrame(a.head), hb = toFrame(b.head), ta = toFrame(a.target), tb = toFrame(b.target);
+    const heads = both(ha, hb);
+    // Up to a new-target mark the old target is only followed forwards; then the line jumps.
+    // Is the target travelling with the rider (the bike) or with the ground (a landing)?
+    // The bike swings around him, so it is carried on the followed helmet and its direction and
+    // distance turn smoothly from one mark to the next. A spot on the ground rides with the camera.
+    const cameraMove = { x: camera[ib].x - camera[ia].x, y: camera[ib].y - camera[ia].y };
+    const targetMove = { x: tb.x - ta.x, y: tb.y - ta.y }, headMove = { x: hb.x - ha.x, y: hb.y - ha.y };
+    const near = Math.hypot(ta.x - ha.x, ta.y - ha.y) < Math.max(W, H) * 0.35;
+    const withRider = b.cut ? near : near && Math.hypot(targetMove.x - headMove.x, targetMove.y - headMove.y) <= Math.hypot(targetMove.x - cameraMove.x, targetMove.y - cameraMove.y) * 1.5;
+    const swing = () => {
+      const a0 = Math.atan2(ta.y - ha.y, ta.x - ha.x), l0 = Math.hypot(ta.x - ha.x, ta.y - ha.y);
+      const end = b.cut ? ta : tb, endHead = b.cut ? ha : hb;
+      let turn = Math.atan2(end.y - endHead.y, end.x - endHead.x) - a0;
+      while (turn > Math.PI) turn -= Math.PI * 2;
+      while (turn < -Math.PI) turn += Math.PI * 2;
+      const l1 = Math.hypot(end.x - endHead.x, end.y - endHead.y);
+      return heads.map((head, n) => { const m = n / steps, angle = a0 + turn * m, reach = l0 + (l1 - l0) * m; return { x: head.x + Math.cos(angle) * reach, y: head.y + Math.sin(angle) * reach }; });
+    };
+    const targets = withRider ? swing() : b.cut ? hold(ta) : both(ta, tb);
+    for (let index = ia; index <= ib; index += 1) {
+      const last = index === ib;
+      samples[index] = { t: timeAt(index), head: toCanvas(last ? hb : heads[index - ia]), target: toCanvas(last ? tb : targets[index - ia]), jump: last && Boolean(b.cut) };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (drawing.trackRun !== run) return false;
+  }
+  if (samples.some((sample) => !sample)) return false;
+  drawing.track = samples;
+  return true;
 }
 
 function addSightLineMark(view, time, head, target, cut = false) {
@@ -20646,6 +20844,7 @@ function addSightLineMark(view, time, head, target, cut = false) {
   drawing.keys.sort((a, b) => a.t - b.t);
   if (drawing.keys[0]) drawing.keys[0].cut = false;
   drawing.lastMark = mark;
+  drawing.track = null;
   return drawing;
 }
 
@@ -20673,6 +20872,17 @@ function drawSightLine(context, drawing, width, height) {
   context.restore();
 }
 
+function runSightLineTracking(view = "rider") {
+  const drawing = [...activeCoachReviewDrawings()].reverse().find((entry) => entry?.tool === "sight" && (entry.view || "rider") === view);
+  if (!drawing || drawing.keys.length < 2) { if (drawing) { drawing.track = null; drawing.trackRun = (drawing.trackRun || 0) + 1; } return; }
+  state.videoReviewSightBusy = "Following… 0%";
+  updateSightLineHint();
+  const run = (drawing.trackRun || 0) + 1; // the id trackSightLine is about to take
+  trackSightLine(drawing, (done) => { state.videoReviewSightBusy = `Following… ${Math.round(done * 100)}%`; updateSightLineHint(); })
+    .catch((error) => { console.warn("Sight line follow failed; using the straight glide.", error); drawing.track = null; })
+    .finally(() => { if (drawing.trackRun === run) state.videoReviewSightBusy = ""; redrawCoachReviewCanvas(); updateSightLineHint(); });
+}
+
 // A small caption on the clip says what the next tap does while the sight line tool is selected.
 function updateSightLineHint() {
   const player = document.querySelector("#coach-review-player");
@@ -20680,7 +20890,8 @@ function updateSightLineHint() {
   if (!player || state.videoReviewDrawTool !== "sight" || !state.videoReviewDrawEnabled || state.videoReviewRecording) { hint?.remove(); return; }
   if (!hint) { hint = document.createElement("div"); hint.className = "coach-review-sight-hint"; hint.setAttribute("aria-live", "polite"); player.append(hint); }
   const marks = activeCoachReviewDrawings().filter((drawing) => drawing?.tool === "sight").reduce((total, drawing) => total + drawing.keys.length, 0);
-  hint.textContent = state.videoReviewSightPending ? "Now tap what he should be looking at"
+  hint.textContent = state.videoReviewSightBusy ? state.videoReviewSightBusy
+    : state.videoReviewSightPending ? "Now tap what he should be looking at"
     : state.videoReviewSightCut ? "New target: tap the helmet, then the new thing to look at"
     : marks ? `${marks} mark${marks === 1 ? "" : "s"} · move on a few frames, then tap the helmet again`
     : "Sight line: pause, then tap the helmet";
@@ -21444,7 +21655,8 @@ function bindCoachVideoReviewEditor() {
     if (last?.tool === "sight" && last.keys.length > 1) {
       const index = last.keys.indexOf(last.lastMark);
       last.keys.splice(index >= 0 ? index : last.keys.length - 1, 1);
-      last.keys[0].cut = false; last.lastMark = null;
+      last.keys[0].cut = false; last.lastMark = null; last.track = null;
+      runSightLineTracking(last.view || "rider");
     } else drawings.pop();
     redrawCoachReviewCanvas();
   });
@@ -21502,7 +21714,7 @@ function bindCoachVideoReviewEditor() {
           state.videoReviewSightPending = { view, tool: "sight-pending", color: state.videoReviewDrawColor, points: [to], t: now };
         }
       } else activeCoachReviewDrawings().push(finished);
-      if (finished.sight) updateSightLineHint();
+      if (finished.sight) { updateSightLineHint(); runSightLineTracking(view); }
       state.videoReviewDraftDrawing = null;
       activePointerId = null;
       if (canvas.hasPointerCapture?.(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
