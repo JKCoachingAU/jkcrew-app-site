@@ -6,7 +6,7 @@ New in the Shred Zone: **Park Finder**.
 - Favourite parks with the heart. Favourites are private to the account.
 - Plan a trip: add up to 10 parks, sort them into the shortest order from the start, open the route in maps, and save it by name (for example "Sydney trip"). Saved trips can be opened, changed and deleted.
 
-Coaches: the More hub and the More menu now open the Shred Zone too (Garage, Yard, Tricktionary, Trick Tracker and Park Finder).
+Coaches: the More hub and the More menu now open the Shred Zone too (Garage, Yard, Tricktionary, Trick Tracker and Park Finder). The More hub no longer repeats Bike Garage (it is in the Shred Zone) or Command (always in the main menu).
 
 Privacy: "Near me" uses the device location on that screen only and never sends it anywhere. A trip started from it is saved with a position rounded to about 1 km. Favourites and trips are visible only to the person who saved them (not coaches, parents or other riders).
 

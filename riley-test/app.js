@@ -13870,13 +13870,11 @@ async function renderCoachMore() {
     <div class="page-head"><div><div class="eyebrow">More</div><h1>Coach <span>admin</span></h1><p>Parent management, leaderboard, profile, account settings, app updates and sign out live here so the main nav stays clean.</p></div></div>
     <section class="coach-hub-grid">
       ${coachHubCard("shredZone", "Shred Zone", "Garage, Yard, tricks and Park Finder", "↯")}
-      ${coachHubCard("bikeGarage", "Bike Garage", "Design a custom BMX and save your favourites", "✳")}
       ${coachHubCard("adminRecords", "Admin & Records", "Attendance, payments, injuries and rider records", "▦")}
       ${state.profile?.is_platform_owner ? coachHubCard("teams", "Teams", "Coach teams and approvals", "♢") : ""}
       ${coachHubCard("parents", "Parents", "Linked parent viewer accounts", "P")}
       ${coachHubCard("board", "Board", "Full weekly and all-time leaderboard", "#")}
       ${coachHubCard("profile", "Profile", "Account settings, theme and password", "●")}
-      ${coachHubCard("command", "Command", "Back to the coach dashboard", "◇")}
     </section>`;
   document.querySelectorAll("#view [data-view]").forEach((button) => button.addEventListener("click", () => navigate(button.dataset.view)));
 }
