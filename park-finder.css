@@ -43,7 +43,7 @@
 .pf-chip i { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
 
 .pf-tabs { display: flex; gap: 4px; margin: 10px 0 4px; border-bottom: 1px solid var(--pf-line); }
-#app .pf-tabs button { flex: 1; min-height: 46px; padding: 10px 4px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--pf-muted); font: 700 17px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; box-shadow: none; }
+#app .pf-tabs button { flex: 1 1 auto; min-width: 0; white-space: nowrap; min-height: 46px; padding: 10px 4px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--pf-muted); font: 700 17px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; box-shadow: none; }
 #app .pf-tabs button[aria-selected="true"] { border-bottom-color: var(--pf-aqua); color: var(--pf-ink); }
 .pf-tabs b { margin-left: 5px; padding: 1px 7px; border-radius: 999px; background: #17303a; color: var(--pf-aqua); font: 600 11px/1.5 var(--mono); }
 .pf-status { min-height: 1.4em; margin: 6px 0 8px; color: #8fdcd2; font: 500 13px/1.4 var(--body); }
@@ -136,5 +136,6 @@
   .pf-card { grid-template-columns: minmax(0, 1fr); }
   .pf-card__side { flex-direction: row; align-items: center; justify-content: space-between; }
   #app .pf-countries button { min-width: 0; padding: 6px 12px; }
-  #app .pf-tabs button { font-size: 15px; letter-spacing: .03em; }
+  #app .pf-tabs button { padding-inline: 2px; font-size: 15px; letter-spacing: .02em; }
+  .pf-tabs b { margin-left: 3px; padding: 1px 5px; }
 }
