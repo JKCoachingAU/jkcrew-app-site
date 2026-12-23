@@ -6,6 +6,8 @@ New in the Shred Zone: **Park Finder**.
 - Favourite parks with the heart. Favourites are private to the account.
 - Plan a trip: add up to 10 parks, sort them into the shortest order from the start, open the route in maps, and save it by name (for example "Sydney trip"). Saved trips can be opened, changed and deleted.
 
+Coaches: the More hub and the More menu now open the Shred Zone too (Garage, Yard, Tricktionary, Trick Tracker and Park Finder).
+
 Privacy: "Near me" uses the device location on that screen only and never sends it anywhere. A trip started from it is saved with a position rounded to about 1 km. Favourites and trips are visible only to the person who saved them (not coaches, parents or other riders).
 
 Data: parks come from OpenStreetMap (© OpenStreetMap contributors, ODbL), refreshed weekly by `.github/workflows/update-skateparks.yml` into the `skateparks` data branch. The app shows the credit on the Park Finder screen.

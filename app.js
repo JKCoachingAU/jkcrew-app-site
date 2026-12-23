@@ -576,7 +576,7 @@ const coachNavGroups = [
   { id: "videoReviews", label: "Reviews", icon: "▣", links: [["videoReviews", "Video Reviews"]] },
   { id: "battleViewer", label: "Challenges", icon: "⚡", links: [["battleViewer", "Battles & Challenges"]] },
   { id: "coachTools", label: "Coach Tools", icon: "▤", links: [["coachTools", "Tools Hub"], ["sessionTracker", "Session Tracker"], ["planner", "Sheet Scheduler"], ["tricktionary", "Tricktionary"], ["contests", "Events & Runs"], ["uciTracker", "Road to LA28"], ["uciSchedule", "UCI 2027 Schedule"], ["pastEvents", "Past Events"]] },
-  { id: "more", label: "More", icon: "●", links: [["more", "More Hub"], ["bikeGarage", "Bike Garage"], ["adminRecords", "Admin & Records"], ["parents", "Parents"], ["board", "Board"], ["profile", "Profile"]] },
+  { id: "more", label: "More", icon: "●", links: [["more", "More Hub"], ["shredZone", "Shred Zone"], ["bikeGarage", "Bike Garage"], ["adminRecords", "Admin & Records"], ["parents", "Parents"], ["board", "Board"], ["profile", "Profile"]] },
 ];
 const parentNav = [
   ["home", "Home"],
@@ -13274,6 +13274,7 @@ function coachHubTone(view) {
     board: "gold",
     profile: "blue",
     command: "aqua",
+    shredZone: "green",
   })[view] || "aqua";
 }
 
@@ -13868,6 +13869,7 @@ async function renderCoachMore() {
   document.querySelector("#view").innerHTML = `
     <div class="page-head"><div><div class="eyebrow">More</div><h1>Coach <span>admin</span></h1><p>Parent management, leaderboard, profile, account settings, app updates and sign out live here so the main nav stays clean.</p></div></div>
     <section class="coach-hub-grid">
+      ${coachHubCard("shredZone", "Shred Zone", "Garage, Yard, tricks and Park Finder", "↯")}
       ${coachHubCard("bikeGarage", "Bike Garage", "Design a custom BMX and save your favourites", "✳")}
       ${coachHubCard("adminRecords", "Admin & Records", "Attendance, payments, injuries and rider records", "▦")}
       ${state.profile?.is_platform_owner ? coachHubCard("teams", "Teams", "Coach teams and approvals", "♢") : ""}
