@@ -12,7 +12,7 @@ const extract = name => {
   const text = app.slice(start);
   return text.slice(0, text.indexOf('\n}') + 2);
 };
-const names = ['coachReviewWorkspaceHtml', 'videoReviewTimeLabel', 'activeCoachReviewComparison', 'clearCoachReviewComparison',
+const names = ['coachReviewWorkspaceHtml', 'coachReviewPreviousRoundHtml', 'videoReviewTimeLabel', 'activeCoachReviewComparison', 'clearCoachReviewComparison',
   'coachReviewFrameTime', 'coachReviewLinkedRange', 'pauseCoachReviewVideos', 'syncCoachReviewReference', 'seekCoachReviewVideos',
   'playCoachReviewVideos', 'updateCoachReviewComparisonUi', 'bindCoachReviewComparison', 'releaseVideoReviewMedia',
   'clearCoachRecordedReply', 'cleanupCoachReviewRecordingSession', 'discardCoachReviewRecording', 'teardownCoachVideoReviewEditor',

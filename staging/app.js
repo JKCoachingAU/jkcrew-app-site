@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.238";
+const RELEASE_VERSION = "2.14.239";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -1198,6 +1198,12 @@ function bindHelpRequestForm() {
   const meta = form?.querySelector("#help-video-meta");
   if (!form || !input || !preview || !meta) return;
   form.addEventListener("submit", submitHelpRequest);
+  form.querySelector("[data-clear-follow-up]")?.addEventListener("click", () => {
+    state.helpFollowUp = null;
+    const banner = form.querySelector("#help-follow-up-banner");
+    banner?.insertAdjacentHTML("afterend", '<input type="hidden" name="followUpOf" value="">');
+    banner?.remove();
+  });
   input.addEventListener("change", async () => {
     clearHelpVideoPreview();
     const file = input.files?.[0];
@@ -4237,7 +4243,7 @@ async function getHelpRequests(athleteId) {
 
 async function getAthleteHelpRequests(athleteId) {
   const { data, error } = await client.from("trick_help_requests")
-    .select("id, athlete_id, coach_id, question, coach_comment, status, created_at, replied_at, video_storage_path, coach_video_storage_path, video_file_name, coach_video_file_name, video_mime_type, coach_video_mime_type, video_size_bytes, coach_video_size_bytes")
+    .select("id, athlete_id, coach_id, question, coach_comment, status, created_at, replied_at, video_storage_path, coach_video_storage_path, video_file_name, coach_video_file_name, video_mime_type, coach_video_mime_type, video_size_bytes, coach_video_size_bytes, follow_up_of")
     .eq("athlete_id", athleteId)
     .order("created_at", { ascending: false });
   if (error) throw error;
@@ -5912,7 +5918,7 @@ function athleteHelpReviewRowHtml(request = {}, index = 0, unreadIds = new Set()
         : "Your private trick clip";
   return `<button type="button" class="coaching-review-row status-${status.key} ${index >= 6 ? "is-older" : ""}" data-athlete-review-open="${escapeHtml(request.id)}" data-review-group="${athleteHelpHasReply(request) ? "returned" : "waiting"}" data-review-order="${index}" aria-expanded="false" aria-controls="athlete-review-viewer-${escapeHtml(request.id)}" ${index >= 6 ? "hidden" : ""}>
     <span class="coaching-review-thumb clip-thumb-host"${request.video_storage_path ? ` data-clip-thumb="${escapeHtml(request.video_storage_path)}"` : ""} aria-hidden="true"><span>▶</span></span>
-    <span class="coaching-review-copy"><small>${dateLabel(request.created_at)} · PRIVATE REVIEW</small><strong>${escapeHtml(request.question || "Trick help request")}</strong><em>${escapeHtml(responseType)}</em></span>
+    <span class="coaching-review-copy"><small>${dateLabel(request.created_at)} · ${request.follow_up_of ? "FOLLOW-UP" : "PRIVATE REVIEW"}</small><strong>${escapeHtml(request.question || "Trick help request")}</strong><em>${escapeHtml(responseType)}</em></span>
     <span class="coaching-review-status status-${status.key}"><b>${escapeHtml(status.label)}</b><small>${escapeHtml(status.detail)}</small></span>
     <span class="coaching-review-arrow" aria-hidden="true">›</span>
   </button>`;
@@ -5940,6 +5946,13 @@ function athleteHelpReviewInboxHtml(requests = [], unreadIds = new Set()) {
   </section>`;
 }
 
+// A follow-up keeps the next attempt attached to the clip the coach already replied to.
+function helpFollowUpBannerHtml(requests = []) {
+  const parent = state.helpFollowUp?.userId === state.user?.id ? (requests || []).find((request) => request.id === state.helpFollowUp.id) : null;
+  if (!parent) { state.helpFollowUp = null; return '<input type="hidden" name="followUpOf" value="">'; }
+  return `<div class="help-follow-up-banner" id="help-follow-up-banner"><input type="hidden" name="followUpOf" value="${escapeHtml(parent.id)}"><div><small>Follow-up to</small><strong>${escapeHtml(parent.question || "your earlier clip")}</strong></div><button type="button" class="review-icon-btn" data-clear-follow-up aria-label="Send as a new clip instead">×</button></div>`;
+}
+
 function helpUploadSection(requests) {
   return `<section class="panel help-section coaching-composer video-analysis-hub" aria-labelledby="video-analysis-title">
     <div class="video-analysis-head coaching-composer-head">
@@ -5948,6 +5961,7 @@ function helpUploadSection(requests) {
       <span class="coaching-limit-pill">60 sec max</span>
     </div>
     <form id="help-request-form" class="help-form video-analysis-form" novalidate>
+      ${helpFollowUpBannerHtml(requests)}
       <div class="coaching-composer-grid">
         <div class="coaching-upload-column">
           <div class="field coaching-video-picker"><label for="help-video">1. Choose or record your video</label><input id="help-video" name="video" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,video/*" required><small>Maximum 60 seconds and 50 MB. Larger clips use resumable upload.</small></div>
@@ -5989,6 +6003,7 @@ function athleteReviewViewerHtml(request = {}, media = {}) {
       <div class="coaching-feedback-mark" aria-hidden="true">${hasReply ? "JK" : "…"}</div>
       <div><div class="eyebrow">${hasReply ? ("" + coachName() + " feedback") : "Review status"}</div><h3>${hasReply ? "Your next correction" : ("" + coachName() + " has your clip")}</h3>${request.coach_comment ? `<p>${escapeHtml(request.coach_comment)}</p>` : `<p>${hasReply ? ("" + coachName() + " returned a video response. Watch it above, then try the cue in your next session.") : "Your private review is in the queue. You will be notified when feedback is ready."}</p>`}</div>
     </div>
+    ${hasReply && ownClip ? `<div class="coaching-viewer-follow-up"><p>Tried the cue? Send your next attempt and it stays attached to this review.</p><button class="primary-btn" type="button" data-follow-up-clip="${escapeHtml(request.id)}">Send a follow-up clip</button></div>` : ""}
   </section>`;
 }
 
@@ -6032,6 +6047,14 @@ async function openAthleteReviewViewer(request = {}, opener = null) {
     if (!backdrop.isConnected) return releaseVideoReviewMedia(request.id);
     backdrop.innerHTML = athleteReviewViewerHtml(request, media);
     backdrop.querySelector("[data-close-athlete-review]")?.addEventListener("click", close);
+    backdrop.querySelector("[data-follow-up-clip]")?.addEventListener("click", async () => {
+      if (state.profile?.role !== "athlete" || !state.user?.id) return;
+      state.helpFollowUp = { id: request.id, userId: state.user.id };
+      close();
+      await navigate("coaching");
+      if (state.view !== "coaching") return;
+      document.querySelector("#help-request-form")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
     const video = backdrop.querySelector("#athlete-review-video");
     const mediaByKind = {
       rider: { url: media.video_url || media.video_data_url || "", label: state.profile?.role === "athlete" ? "Your original clip" : "Rider clip", download: safeFileName(request.video_file_name || "jkcrew-trick-video") },
@@ -19755,6 +19778,7 @@ async function submitHelpRequest(event) {
   const form = new FormData(formElement);
   const video = form.get("video");
   const question = String(form.get("question") || "").trim();
+  const followUpOf = /^[0-9a-f-]{36}$/i.test(String(form.get("followUpOf") || "")) ? String(form.get("followUpOf")) : "";
   if (!video?.size) return notify("Upload a trick video first.", "error");
   if (!supportedHelpVideoFile(video)) return notify("Choose an MP4, MOV, M4V, WebM or phone video file.", "error");
   if (video.size > RIDER_VIDEO_MAX_BYTES) return notify("Trim the video below 50MB before sending it.", "error");
@@ -19805,6 +19829,7 @@ async function submitHelpRequest(event) {
         video_file_name: submission.upload.fileName,
         video_mime_type: submission.upload.mimeType,
         video_size_bytes: submission.upload.size,
+        ...(followUpOf ? { follow_up_of: followUpOf } : {}),
       }), "Save video request", 15000).catch(error => ({ error }));
       if (error) {
         writeRejected = isDefinitiveHelpWriteError(error) && !submission.uncertain;
@@ -19826,7 +19851,8 @@ async function submitHelpRequest(event) {
       return;
     }
     clearHelpVideoPreview();
-    notify(("Video sent privately to " + coachName() + "."));
+    if (followUpOf && state.helpFollowUp?.id === followUpOf) state.helpFollowUp = null;
+    notify(followUpOf ? ("Follow-up sent privately to " + coachName() + ".") : ("Video sent privately to " + coachName() + "."));
     if (state.view === originatingView && state.view === "coaching") await renderAthleteCoaching();
     else if (state.view === originatingView && state.view === "home") await renderAthleteHome();
   } catch (error) {
@@ -20014,7 +20040,7 @@ async function getCoachVideoReviews() {
   const athleteIds = roster.map((athlete) => athlete.id);
   if (!athleteIds.length) return { roster, requests: [] };
   const { data, error } = await client.from("trick_help_requests")
-    .select("id, athlete_id, coach_id, question, coach_comment, status, created_at, replied_at, video_storage_path, coach_video_storage_path, video_file_name, coach_video_file_name, video_mime_type, coach_video_mime_type, video_size_bytes, coach_video_size_bytes")
+    .select("id, athlete_id, coach_id, question, coach_comment, status, created_at, replied_at, video_storage_path, coach_video_storage_path, video_file_name, coach_video_file_name, video_mime_type, coach_video_mime_type, video_size_bytes, coach_video_size_bytes, follow_up_of")
     .in("athlete_id", athleteIds)
     .order("created_at", { ascending: false })
     .limit(120);
@@ -20110,9 +20136,16 @@ function coachReviewQueueItemHtml(request) {
   const chip = state.videoReviewRecordedReplies?.has(request.id) ? "Unsent recording" : waiting ? "New" : status === "reviewed" ? "Done" : "Replied";
   return `<button class="coach-review-queue-item has-thumb ${active ? "active" : ""} ${overdue ? "is-overdue" : ""}" type="button" data-open-video-review="${request.id}" aria-pressed="${active}">
     ${clipThumbHtml(request.video_storage_path)}
-    <span class="coach-review-queue-copy"><strong>${escapeHtml(athlete.display_name)}</strong><small>${escapeHtml(request.question || "Video review")}</small><em>${escapeHtml(when)}</em></span>
+    <span class="coach-review-queue-copy"><strong>${escapeHtml(athlete.display_name)}</strong><small>${escapeHtml(request.question || "Video review")}</small><em>${request.follow_up_of ? '<i class="coach-review-follow-tag">Follow-up</i>' : ""}${escapeHtml(when)}</em></span>
     <b class="coach-review-status status-${escapeHtml(status)}">${escapeHtml(chip)}</b>
   </button>`;
+}
+
+// What the coach said last time, when this clip is a follow-up to an earlier one.
+function coachReviewPreviousRoundHtml(request) {
+  const previous = request.follow_up_of ? state.videoReviewRequestsById?.get(request.follow_up_of) : null;
+  if (!previous || previous.athlete_id !== request.athlete_id) return "";
+  return `<div class="coach-review-previous"><small>Follow-up · last time (${dateLabel(previous.replied_at || previous.created_at)})</small><strong>${escapeHtml(previous.question || "Earlier clip")}</strong>${previous.coach_comment ? `<p>${escapeHtml(previous.coach_comment)}</p>` : `<p class="is-empty">${previous.coach_video_storage_path ? "You replied with a video." : "No reply was sent."}</p>`}</div>`;
 }
 
 function coachReviewWorkspaceHtml(request) {
@@ -20231,6 +20264,7 @@ function coachReviewWorkspaceHtml(request) {
         <h3>Feedback for ${escapeHtml(athleteFirstName)}</h3>
         ${recordedReply ? `<div class="coach-review-sheet-recording"><video src="${escapeHtml(recordedReply.url)}" controls playsinline preload="metadata"></video><div><strong>Your recorded review</strong><small>${videoReviewTimeLabel(recordedReply.durationSeconds)} · ${videoSizeLabel(recordedReply.file?.size)}</small><span class="coach-review-recording-actions"><button class="review-quiet-btn" type="button" data-review-sheet-rerecord>Record again</button><button class="review-icon-btn" type="button" data-review-sheet-save="${request.id}" aria-label="Save video to this device" title="Save video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg></button><button class="review-icon-btn is-danger" type="button" data-review-sheet-remove="${request.id}" aria-label="Delete this recording" title="Delete recording"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2m-7 0 1 12h8l1-12M10 11v5m4-5v5"/></svg></button></span></div></div>` : ""}
         ${savedReply}
+        ${coachReviewPreviousRoundHtml(request)}
         <form class="reply-form" data-help-reply="${request.id}">
           <div class="field coach-review-subject-field"><label for="central-subject-${request.id}">Subject</label><input id="central-subject-${request.id}" name="subject" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Barspin timing"></div>
           <div class="field"><label for="central-reply-${request.id}">Your coaching note</label><textarea id="central-reply-${request.id}" name="comment" placeholder="Try this next run: eyes through the turn, then drive the outside shoulder...">${escapeHtml(request.coach_comment || "")}</textarea></div>
@@ -21517,6 +21551,7 @@ async function renderVideoReviews() {
     return statusMatch && riderMatch && (!search || haystack.includes(search));
   });
   const newCount = requests.filter((request) => !["replied", "reviewed"].includes(request.status || "new")).length;
+  state.videoReviewRequestsById = new Map(requests.map((request) => [request.id, request]));
   setReviewWaitingCount(newCount);
   // Clearing a queue: the clip that has waited longest comes first.
   if (state.videoReviewStatus === "new") filtered.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));

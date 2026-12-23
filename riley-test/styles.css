@@ -13744,3 +13744,16 @@ html:not([data-theme="light"]) .rider-shell #view[data-view] { --rider-tone: var
 html:not([data-theme="light"]) #app .coach-shell #view .coach-challenges-page #coach-create-battle,
 html:not([data-theme="light"]) #app .coach-shell #view .coach-challenges-page #coach-create-battle:not(:disabled):hover { background: #12dff1; color: #031012; border: 1px solid transparent; }
 .other-landed-panel { --otl-accent: #12dff1; }
+
+/* ---- Clip follow-ups ---- */
+.help-follow-up-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid rgba(18,223,241,.35); border-radius: 12px; background: rgba(18,223,241,.06); }
+.help-follow-up-banner small { display: block; color: #8a9591; font: 700 .62rem var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.help-follow-up-banner strong { display: block; margin-top: 2px; font: 700 .95rem var(--body); overflow-wrap: anywhere; }
+.coaching-viewer-follow-up { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-top: 14px; padding: 14px; border: 1px solid rgba(255,255,255,.09); border-radius: 14px; background: rgba(255,255,255,.03); }
+.coaching-viewer-follow-up p { flex: 1 1 220px; margin: 0; color: #a9b2ae; font-size: .9rem; line-height: 1.4; }
+.coach-review-follow-tag { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 6px; background: rgba(18,223,241,.14); color: #12dff1; font: 800 .6rem var(--body); font-style: normal; letter-spacing: .04em; text-transform: uppercase; vertical-align: 1px; }
+.coach-review-previous { margin: 10px 0 4px; padding: 10px 12px; border-left: 2px solid #12dff1; border-radius: 0 10px 10px 0; background: rgba(255,255,255,.035); }
+.coach-review-previous small { display: block; color: #8a9591; font: 700 .62rem var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.coach-review-previous strong { display: block; margin: 3px 0; font: 700 .92rem var(--body); }
+.coach-review-previous p { margin: 0; color: #c5cdca; font-size: .88rem; line-height: 1.4; white-space: pre-wrap; }
+.coach-review-previous p.is-empty { color: #8a9591; }

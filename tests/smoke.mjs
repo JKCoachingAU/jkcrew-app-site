@@ -1607,7 +1607,7 @@ assert(coachReviewWorkspace.includes("data-help-reply"), "Coach review must pres
 assert(coachReviewWorkspace.includes("data-review-record-toggle"), "Every coach review must include voice-and-drawing recording controls");
 assert(coachReviewWorkspace.includes('data-coach-analysis="1"'), "Private rider media must use the origin-clean analysis loader");
 const coachReviewTestState = { videoReviewMedia: new Map(), videoReviewRecordedReplies: new Map(), videoReviewDrawEnabled: false, videoReviewDrawTool: "pen", videoReviewDrawColor: "#20e3c3" };
-const renderCoachReviewWorkspace = new Function("state", "escapeHtml", "avatarHtml", "dateLabel", "videoSizeLabel", "videoReviewTimeLabel", "firstName", "COACH_REVIEW_RECORDING_MAX_SECONDS", `return (${coachReviewWorkspace});`)(
+const renderCoachReviewWorkspace = new Function("state", "escapeHtml", "avatarHtml", "dateLabel", "videoSizeLabel", "videoReviewTimeLabel", "firstName", "COACH_REVIEW_RECORDING_MAX_SECONDS", "coachReviewPreviousRoundHtml", `return (${coachReviewWorkspace});`)(
   coachReviewTestState,
   (value = "") => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;"),
   () => '<span class="avatar">RC</span>',
@@ -1616,6 +1616,7 @@ const renderCoachReviewWorkspace = new Function("state", "escapeHtml", "avatarHt
   (seconds = 0) => `0:${String(Math.floor(seconds)).padStart(2, "0")}`,
   (athlete = {}) => String(athlete.display_name || "Rider").split(/\s+/)[0],
   90,
+  () => "",
 );
 const coachReviewRequest = { id: "review-1", athlete_id: "e230a5a6-68ad-4362-b410-b52f45f58e57", athlete: { display_name: "Riley Chen" }, status: "open", question: "Can’t <land> it", created_at: new Date().toISOString(), video_size_bytes: 520171 };
 const unloadedCoachReview = renderCoachReviewWorkspace(coachReviewRequest);
