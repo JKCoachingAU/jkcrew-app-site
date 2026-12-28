@@ -24,7 +24,12 @@ function fixture(name, mode = {}) {
         deleteUser: async id => { calls.push(['delete', id]); return { error: mode.deleteError ? new Error('Synthetic Auth failure') : null }; },
       },
     },
-    from: table => ({ upsert: async value => { calls.push(['profile', table, value]); return { error: mode.profileError ? new Error('Synthetic profile failure') : null }; } }),
+    // Storage answers one level at a time, like the real service: a folder has no id.
+    storage: { from: bucket => ({
+      list: async folder => { calls.push(['list', bucket, folder]); if (mode.listError) return { error: new Error('Synthetic storage failure') }; const tree = (mode.files || {})[bucket] || []; const names = new Map(); for (const file of tree) { if (!file.startsWith(`${folder}/`)) continue; const [name, ...rest] = file.slice(folder.length + 1).split('/'); names.set(name, rest.length ? null : `id-${file}`); } return { data: [...names].map(([name, id]) => ({ name, id })), error: null }; },
+      remove: async paths => { calls.push(['remove', bucket, [...paths]]); return { error: mode.removeError ? new Error('Synthetic remove failure') : null }; },
+    }) },
+    from: table => ({ select: () => ({ eq: async () => ({ data: mode.clips || [], error: null }), in: (_column, ids) => ({ in: async () => ({ data: ids.filter(id => id === actor).map(id => ({ id })), error: null }) }) }), upsert: async value => { calls.push(['profile', table, value]); return { error: mode.profileError ? new Error('Synthetic profile failure') : null }; } }),
     rpc: async (name, args) => { calls.push(['admin-rpc', name, args]); return mode.initError ? { error: new Error('Invalid invitation') } : { data: { approval_status: 'pending', status: 'registered' } }; },
   };
   const user = {
@@ -41,7 +46,7 @@ function fixture(name, mode = {}) {
     },
   };
   const source = fs.readFileSync(path.join(root, 'supabase/functions', name, 'index.ts'), 'utf8').replace(/^import .*;\s*/m, '');
-  const context = { Request, Response, Set, console: { error() {} },
+  const context = { Request, Response, Set, Map, console: { error() {} },
     createClient: (_url, key, options) => { calls.push(['client', key]); return options?.global ? user : admin; },
     Deno: { env: { get: key => ({ SUPABASE_URL: 'https://synthetic.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service', SUPABASE_ANON_KEY: 'anon' }[key]) }, serve: callback => { handler = callback; } },
   };
@@ -111,6 +116,18 @@ function fixture(name, mode = {}) {
     eq(response.body.deleted, true, 'An authorized own-team student deletion succeeds');
     const sequence = f.calls.filter(call => ['user-rpc', 'target-read', 'delete'].includes(call[0])).map(call => call[1]);
     eq(sequence, ['get_my_team_access', 'can_coach_delete_account', 'profiles', 'prepare_coach_account_deletion', target], 'Approval, target scope and session revocation precede Auth deletion');
+  }
+  {
+    const own = `${target}/clips/1.mp4`, reel = `${target}/showreel/2.mp4`, reply = `${actor}/coach/3.mp4`, other = `${created}/clips/9.mp4`;
+    const mode = { files: { 'trick-help-videos': [own, other], 'profile-showreels': [reel] }, clips: [{ coach_video_storage_path: reply }, { coach_video_storage_path: other }, { coach_video_storage_path: null }] };
+    const f = fixture('delete-jkcrew-user', mode); const response = await f.invoke({ userId: target }, 'user');
+    eq(response.body.filesRemaining, 0, 'Every stored file is reported removed');
+    eq(f.calls.filter(call => call[0] === 'remove').map(call => call.slice(1)), [['trick-help-videos', [own, reply]], ['profile-showreels', [reel]]], 'The account folder and coach replies are removed; another rider\'s file never is');
+    eq(f.calls.findIndex(call => call[0] === 'delete') < f.calls.findIndex(call => call[0] === 'remove'), true, 'Files are only removed once the account is gone');
+    const failed = fixture('delete-jkcrew-user', { ...mode, removeError: true }); const partial = await failed.invoke({ userId: target }, 'user');
+    eq([partial.body.deleted, partial.body.filesRemaining], [true, 3], 'Files left behind are reported, never hidden');
+    const blocked = fixture('delete-jkcrew-user', { ...mode, listError: true }); eq((await blocked.invoke({ userId: target }, 'user')).status, 500, 'An account is not deleted if its files cannot be listed');
+    eq(blocked.calls.some(call => call[0] === 'delete'), false, 'A storage failure leaves the account in place');
   }
   {
     const f = fixture('delete-jkcrew-user'); eq((await f.invoke({ userId: actor }, 'user')).status, 400, 'Self-deletion cannot bypass the dedicated account flow');

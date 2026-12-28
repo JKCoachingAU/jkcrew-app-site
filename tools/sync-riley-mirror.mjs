@@ -26,7 +26,7 @@ let copied = 0;
 for (const name of readdirSync(ROOT)) {
   const path = join(ROOT, name);
   if (!statSync(path).isFile()) continue;
-  if (/\.(js|css)$/.test(name) || ["index.html", "manifest.webmanifest"].includes(name)) { cpSync(path, join(OUT, name)); copied += 1; }
+  if (/\.(js|css)$/.test(name) || ["index.html", "privacy.html", "manifest.webmanifest"].includes(name)) { cpSync(path, join(OUT, name)); copied += 1; }
 }
 
 // Public folders the app loads at runtime. Fonts in vendor/fonts are only used by the GB copy.

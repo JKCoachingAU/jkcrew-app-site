@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.245";
+const RELEASE_VERSION = "2.14.246";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -2015,6 +2015,12 @@ async function handleSession(session) {
     if (data.id !== nextUserId) throw new Error("Your JKCREW profile could not be verified. Please retry loading your account.");
     state.profile = data;
     applyTheme(data.app_theme);
+    if (await coachTwoStepNeeded()) {
+      if (!isCurrent()) return;
+      renderTwoStepChallenge();
+      return;
+    }
+    if (!isCurrent()) return;
     await refreshCoachAccountAccess({ force: true });
     if (!isCurrent()) return;
     if (coachAccountBlocked()) {
@@ -2055,6 +2061,7 @@ async function handleSession(session) {
   startRiderFeatureAccessWatch();
   startCoachApprovalWatch();
   void navigate(state.view, { accessChecked: true });
+  if (isCoachRole(state.profile?.role)) window.setTimeout(() => { if (isCurrent()) void window.JKCAccountSecurity?.remind({ ...accountSecurityOptions(), isCurrent }); }, 2500);
   // Realtime is an enhancement, not a gate to opening the app. On a slow
   // mobile connection the roster query used to leave a successful login on
   // the sign-in screen until the app was closed and reopened.
@@ -2066,6 +2073,37 @@ async function handleSession(session) {
   };
   if (state.profile?.role === "athlete") window.setTimeout(connectRealtime, 1800 + Math.floor(Math.random() * 1200));
   else connectRealtime();
+}
+
+function accountSecurityOptions() {
+  const userId = state.user?.id;
+  return { client, userId, withTimeout, isCurrent: () => state.user?.id === userId, notify };
+}
+
+// The database blocks team data until the code is entered, so if this check
+// can't run (offline), it is safe to carry on: nothing private will load.
+async function coachTwoStepNeeded() {
+  if (!isCoachRole(state.profile?.role) || !window.JKCAccountSecurity) return false;
+  try { return (await window.JKCAccountSecurity.status(accountSecurityOptions())) === "needed"; }
+  catch (error) { console.warn("Two-step login check unavailable", messageFrom(error)); return false; }
+}
+
+function renderTwoStepChallenge() {
+  state.view = "twoStep";
+  state.sessionReadyUserId = "";
+  cancelScreenLoading();
+  window.JKCAccountSecurity.renderChallenge({
+    ...accountSecurityOptions(),
+    app,
+    onVerified: async () => {
+      const { data } = await client.auth.getSession();
+      await handleSessionOnce(data?.session || state.session);
+    },
+    onSignOut: async () => {
+      try { await withTimeout(client.auth.signOut({ scope: "local" }), "Sign out", 8000); } catch (_) { clearLocalAuthSession(); }
+      window.location.reload();
+    },
+  });
 }
 
 function coachAccountBlocked() {
@@ -2193,6 +2231,10 @@ function authFeaturesMarkup() {
         </div>`;
 }
 
+function privacyLinkHtml() {
+  return `<a class="privacy-link" href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>`;
+}
+
 function authHeroMarkup() {
   return `<section class="auth-hero">
         <div class="auth-logo-stack">
@@ -2266,6 +2308,7 @@ function renderAuth(mode = "login", message = "") {
             <button class="primary-btn wide" type="submit">${mode === "login" ? "Enter JKCREW" : "Create my account"}</button>
             <div role="status" aria-live="polite" aria-atomic="true" class="auth-message ${/backend|connection|timed out|responding|unable to sign in|did not finish/i.test(message) ? "auth-warning" : ""}">${escapeHtml(message)}</div>
           </form>
+          ${privacyLinkHtml()}
         </div>
       </section>
     </div>`;
@@ -2521,6 +2564,11 @@ async function updateRecoveredPassword(event) {
   const userId = state.user?.id;
   showAuthFormMessage(authForm, "Saving your new password…", false);
   try {
+    // An account with two-step login needs its code before the password can change.
+    if (window.JKCAccountSecurity && (await window.JKCAccountSecurity.status(accountSecurityOptions())) === "needed") {
+      if (!(await window.JKCAccountSecurity.askCode(accountSecurityOptions()))) { showAuthFormMessage(authForm, "Enter your two-step code to change your password."); return; }
+      if (!authForm.isConnected || state.user?.id !== userId) return;
+    }
     const { data, error } = await withTimeout(client.auth.updateUser({ password }), "Password update", 15000);
     if (!authForm.isConnected || state.user?.id !== userId) return;
     if (error) throw error;
@@ -18140,7 +18188,7 @@ async function addAthlete(event) {
 
 async function deleteSelectedAthlete(athlete) {
   if (!state.selectedAthleteId || !athlete?.display_name) return;
-  const confirmed = window.prompt(`This permanently deletes ${athlete.display_name}'s JKCREW account and saved app data.\n\nType DELETE to confirm.`);
+  const confirmed = window.prompt(`This permanently deletes ${athlete.display_name}'s JKCREW account, videos and saved app data.\n\nType DELETE to confirm.`);
   if (confirmed !== "DELETE") return notify("Delete cancelled.");
   const button = document.querySelector("#delete-student-account");
   button.disabled = true;
@@ -18153,7 +18201,8 @@ async function deleteSelectedAthlete(athlete) {
     button.textContent = `Delete ${athlete.display_name}`;
     return notify(data?.error || messageFrom(error), "error");
   }
-  notify(`${athlete.display_name} was deleted.`);
+  if (data?.filesRemaining) notify(`${athlete.display_name}'s account was deleted, but ${data.filesRemaining} video${data.filesRemaining === 1 ? "" : "s"} could not be removed. Contact JK Coaching to finish it.`, "error");
+  else notify(`${athlete.display_name} was deleted.`);
   state.selectedAthleteId = null;
   await navigate("crew");
 }
@@ -22762,8 +22811,10 @@ async function renderProfile() {
           <div class="field"><label for="confirm-password">Confirm password</label><input id="confirm-password" name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required placeholder="Type it again"></div>
           <button class="secondary-btn wide" type="submit">Change password</button>
         </form>
+        ${isCoachRole(state.profile?.role) ? `<div class="settings-divider"></div><div class="two-step-settings" data-two-step-settings><h3>Two-step login</h3><p role="status">Checking…</p></div>` : ""}
         <div class="settings-divider"></div>
         <button class="danger-btn wide" type="button" id="sign-out">Sign out</button>
+        ${privacyLinkHtml()}
       </section>
     </div>
     ${state.profile.role === "athlete" ? uciProfileLinkHtml(state.profile) : ""}
@@ -22795,6 +22846,7 @@ async function renderProfile() {
   document.querySelector("#coach-daily-pb-form")?.addEventListener("submit", saveCoachDailyPb);
   document.querySelector("#clear-daily-pb")?.addEventListener("click", clearCoachDailyPb);
   document.querySelector("#sign-out").addEventListener("click", signOutCurrentDevice);
+  void window.JKCAccountSecurity?.mountSettings({ ...accountSecurityOptions(), element: document.querySelector("[data-two-step-settings]") });
 }
 
 async function updateOwnAvatar(event) {
