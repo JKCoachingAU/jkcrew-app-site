@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.244";
+const RELEASE_VERSION = "2.14.245";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -328,7 +328,8 @@ async function renderRiderRecoveryHome() {
   state.recoveryMount?.destroy();
   state.recoveryMount = null;
   const host = document.querySelector("#view");
-  host.innerHTML = '<div data-year-goals-home></div><section id="rider-recovery-home" data-recovery-scope aria-label="Your recovery"></section>';
+  host.innerHTML = '<div data-year-goals-home></div><div data-ride-streak-home></div><section id="rider-recovery-home" data-recovery-scope aria-label="Your recovery"></section>';
+  window.JKCRideStreak?.mountRider({ element: host.querySelector("[data-ride-streak-home]"), client, userId, isCurrent });
   const element = host.querySelector("#rider-recovery-home");
   element.dataset.recoveryEpisode = state.riderAccess?.recovery_episode_id || "";
   const isCurrent = () => state.user?.id === userId && state.sessionSetupVersion === setupVersion && riderRecoveryActive() && element.isConnected;
@@ -8823,6 +8824,7 @@ async function renderAthleteHome() {
     <div id="athlete-home-coach-messages"></div>
     <div id="athlete-home-battle-alerts"></div>
     <div data-year-goals-home></div>
+    <div data-ride-streak-home></div>
     <section class="athlete-scoreboard panel">
       <div class="scoreboard-person">${avatarHtml(state.profile, "score-avatar")}<div><div class="eyebrow">Athlete dashboard</div><h1>${escapeHtml(state.profile.display_name)}</h1><p>Your week at a glance. Trick lists live in the Session tab.</p></div></div>
       <div class="scoreboard-stats home-scoreboard-summary">${rankingsHtml()}</div>
@@ -8839,6 +8841,7 @@ async function renderAthleteHome() {
   view.querySelector("[data-open-shred-zone]")?.addEventListener("click", () => { if (isCurrent()) navigate("shredZone"); });
   view.querySelector("#open-home-run-builder")?.addEventListener("click", (event) => { if (isCurrent()) openRunBuilder(event); });
   bindCoaching();
+  window.JKCRideStreak?.mountRider({ element: view.querySelector("[data-ride-streak-home]"), client, userId: viewerId, isCurrent });
   const yearGoalsMount = window.JKCYearGoals?.mountRider({ element: view.querySelector("[data-year-goals-home]"), client, userId: viewerId, coachName: typeof coachName === "function" ? coachName() : "your coach", isCurrent, notify, waitForSession: true });
   void loadAthleteUciHome(view, { ...state.profile }, isCurrent);
   const backgroundDelay = 400 + Math.floor(Math.random() * 400);
@@ -18348,6 +18351,7 @@ async function renderStudentProfile() {
       <button class="secondary-btn recovery-access-toggle" type="button" id="manage-rider-recovery">Recovery & check-ins</button>
       ${template ? `<button class="secondary-btn" type="button" id="import-monday-plan">Load Monday plan</button>` : ""}
     </section>
+    <div data-ride-streak-coach></div>
     <div data-year-goals-coach></div>
     ${dailyFeatureHosts(athlete.id)}
     <section class="panel"><div class="panel-head"><div><div class="panel-title">Rider profile details</div><div class="panel-meta">Visible on their public rider profile</div></div></div>
@@ -18387,6 +18391,7 @@ async function renderStudentProfile() {
   bindRiderProfileSelector();
   document.querySelector("#back-to-students").addEventListener("click", () => navigate("crew"));
   document.querySelector("#manage-rider-recovery")?.addEventListener("click", () => navigate("recovery"));
+  window.JKCRideStreak?.mountCoach({ element: document.querySelector("[data-ride-streak-coach]"), client, athleteId: athlete.id, athleteName: firstName(athlete) });
   window.JKCYearGoals?.mountCoach({ element: document.querySelector("[data-year-goals-coach]"), client, athleteId: athlete.id, athleteName: firstName(athlete), notify,
     onOpenClip: (requestId) => { state.videoReviewActiveRequestId = requestId; state.videoReviewStatus = "all"; navigate("videoReviews"); } });
   document.querySelector("#edit-current-list")?.addEventListener("click", () => {
