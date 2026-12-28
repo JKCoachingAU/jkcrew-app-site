@@ -112,7 +112,7 @@ vm.runInContext(constants + '\n' + [...gates, ...renders].map(extract).join('\n'
     sendTestNotification: noOp, updateProfile: noOp, updatePassword: noOp, saveCoachDailyPb: noOp, clearCoachDailyPb: noOp, signOutCurrentDevice: noOp,
     client: { from: table => { assert.equal(table, 'parent_athletes'); return { select: () => ({ eq: async () => ({ data: [] }) }) }; } },
   });
-  vm.runInContext(`${extract('privacyLinkHtml')}\n${extract('renderProfile')}`, context);
+  context.window ??= {}; vm.runInContext(`${extract('privacyLinkHtml')}\n${extract('renderProfile')}`, context);
   for (const role of ['athlete', 'coach', 'admin', 'parent']) {
     context.state.profile = { ...fixture, role };
     await context.renderProfile();
