@@ -13834,35 +13834,68 @@ body .coach-review-analysis-tools .coach-review-sight-cut[hidden] { display: non
 /* Toasts must sit above the full-screen review studio. */
 .toast { z-index: 1500; }
 
-/* ---- Students board: one card per rider. Name first, then level and goals, then the buttons ---- */
-#app #view .groups-grid .student-chip-wrap {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgba(255,255,255,.025);
-}
-#app #view .groups-grid .student-chip-wrap:hover { border-color: color-mix(in srgb, var(--group-accent, var(--aqua)) 46%, var(--line)); }
+/* ---- Students board: one slim row per rider. The arrow drops down their options ---- */
+#app #view .groups-grid .student-chip-wrap { position: relative; display: block; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.025); }
+#app #view .groups-grid .student-chip-wrap:hover, #app #view .groups-grid .student-chip-wrap.is-open { border-color: color-mix(in srgb, var(--group-accent, var(--aqua)) 46%, var(--line)); }
 #app #view .groups-grid .student-chip-wrap.features-disabled { border-style: dashed; }
-#app #view .groups-grid .student-chip-main { flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#app #view .groups-grid .student-chip-main .student-chip { flex: 1 0 100%; width: 100%; height: auto; min-height: 44px; padding: 0; border: 0; border-radius: 8px; background: transparent; box-shadow: none; }
-#app #view .groups-grid .student-chip > span { flex: 1 1 0; white-space: normal; }
+#app #view .groups-grid .rider-row { display: flex; align-items: stretch; min-width: 0; }
+#app #view .groups-grid .rider-row .student-chip { flex: 1 1 0; min-width: 0; width: auto; height: auto; min-height: 56px; padding: 8px 0 8px 10px; gap: 10px; border: 0; border-radius: 11px 0 0 11px; background: transparent; box-shadow: none; text-align: left; }
+#app #view .groups-grid .student-chip > span { flex: 1 1 0; min-width: 0; white-space: normal; }
 #app #view .groups-grid .student-chip > span strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font-size: .95rem; line-height: 1.2; }
-#app #view .groups-grid .student-chip-avatar { width: 40px; height: 40px; min-width: 40px; }
-#app #view .groups-grid .rider-level-select { position: static; transform: none; flex: 0 1 auto; max-width: 100%; height: 26px; min-height: 0; width: auto; padding: 0 10px; }
-#app #view .groups-grid .year-goal-tag { position: static; margin: 0; min-height: 26px; padding: 2px 10px; white-space: nowrap; }
-#app #view .groups-grid .year-goal-tag[hidden] { display: none; }
-#app #view .groups-grid .student-chip-wrap > .rider-access-toggle { flex: 1 1 0; min-width: 0; min-height: 38px; padding: 6px 4px; text-align: center; justify-content: center; }
-#app #view .groups-grid .student-chip-wrap > .remove-group-btn { position: absolute; top: 6px; right: 6px; width: 26px; min-width: 26px; height: 26px; min-height: 26px; padding: 0; border-radius: 8px; font-size: .8rem; line-height: 1; }
-#app #view .groups-grid .student-chip-wrap:has(> .remove-group-btn) .student-chip { padding-right: 26px; }
+#app #view .groups-grid .student-chip-avatar { width: 36px; height: 36px; min-width: 36px; }
+#app #view .groups-grid .student-chip small { display: block; margin-top: 3px; font-size: .72rem; line-height: 1.25; }
+#app #view .groups-grid .rider-row-meta { display: flex !important; flex-wrap: wrap; gap: 1px 8px; color: var(--muted); }
+#app #view .groups-grid .rider-row-meta:not(:has(> b:not([hidden]))) { display: none !important; }
+#app #view .groups-grid .rider-row-meta b { min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--muted); font: 700 .72rem/1.25 var(--body); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+#app #view .groups-grid .rider-row-meta b[hidden] { display: none; }
+#app #view .groups-grid .rider-row-meta b[data-level-tone="0"] { color: #a78bfa; }
+#app #view .groups-grid .rider-row-meta b[data-level-tone="1"] { color: #2cc4b2; }
+#app #view .groups-grid .rider-row-meta b[data-level-tone="2"] { color: #eb9a3c; }
+#app #view .groups-grid .rider-row-meta b[data-level-tone="3"] { color: #ec6aa6; }
+#app #view .groups-grid .rider-row-meta b[data-level-tone="4"] { color: #6ba4f8; }
+#app #view .groups-grid .rider-row-meta b:is(.is-pending, .rider-recovery-label) { color: #f0b24a; }
+#app #view .groups-grid .rider-row-meta b.year-goal-tag:not(.is-missing, .is-pending) { color: var(--text); }
+#app #view .groups-grid .rider-more { flex: 0 0 36px; min-width: 0; padding: 0; border: 0; border-radius: 0 11px 11px 0; background: transparent; color: var(--muted); font-size: 1.05rem; cursor: pointer; }
+#app #view .groups-grid .rider-more:hover { color: var(--text); background: rgba(127,127,127,.12); }
+#app #view .groups-grid :is(.rider-more, .group-fold):focus-visible { outline: 2px solid var(--aqua); outline-offset: -2px; }
+#app #view .groups-grid .rider-more span, #app #view .groups-grid .group-fold i { display: inline-block; font-style: normal; transition: transform .15s; }
+#app #view .groups-grid .rider-more[aria-expanded="true"] span { transform: rotate(180deg); }
+#app #view .groups-grid .rider-drawer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+#app #view .groups-grid .rider-drawer[hidden] { display: none; }
+#app #view .groups-grid .rider-drawer-level { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: .8rem; }
+#app #view .groups-grid .rider-level-select { position: static; transform: none; flex: 0 1 auto; max-width: 100%; width: auto; height: 32px; min-height: 0; padding: 0 12px; }
+#app #view .groups-grid .rider-drawer > .rider-access-toggle { grid-column: auto; width: 100%; min-width: 0; min-height: 38px; margin: 0; padding: 6px 4px; text-align: center; justify-content: center; }
+#app #view .groups-grid .rider-drawer > .remove-group-btn { position: static; grid-column: 1 / -1; width: 100%; height: auto; min-height: 36px; padding: 6px 10px; border-radius: 9px; font: 700 .78rem var(--body); }
+#app #view .groups-grid .group-fold { flex: 1 1 0; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+#app #view .groups-grid .group-fold > span { display: block; }
+#app #view .groups-grid .group-fold i { margin-left: 2px; color: var(--muted); font: 400 .9rem var(--body); vertical-align: middle; }
+#app #view .groups-grid .group-fold[aria-expanded="false"] i { transform: rotate(-90deg); }
+#app #view .groups-grid .group-column.is-folded { min-height: 0; align-self: start; }
+#app #view .groups-grid .group-column.is-folded .group-list { display: none; }
+#app #view .groups-grid .group-column.is-folded .group-head { margin-bottom: 0; }
 @media (max-width: 1320px) { #app #view .groups-grid .group-column { padding: 14px 10px; } }
 html[data-theme="light"] #app #view .groups-grid .student-chip-wrap { background: #fff; }
+html[data-theme="light"] #app #view .groups-grid .rider-row-meta b.year-goal-tag:not(.is-missing, .is-pending) { color: #1e2b38; }
+html[data-theme="light"] #app #view .groups-grid .rider-row-meta b[data-level-tone="0"] { color: #6d3fd4; }
+html[data-theme="light"] #app #view .groups-grid .rider-row-meta b[data-level-tone="1"] { color: #0b776c; }
+html[data-theme="light"] #app #view .groups-grid .rider-row-meta b:is([data-level-tone="2"], .is-pending, .rider-recovery-label) { color: #9a5200; }
+html[data-theme="light"] #app #view .groups-grid .rider-row-meta b[data-level-tone="3"] { color: #b51d61; }
+html[data-theme="light"] #app #view .groups-grid .rider-row-meta b[data-level-tone="4"] { color: #1f5fc9; }
 @media (pointer: coarse) {
-  #app #view .groups-grid .student-chip-wrap > .rider-access-toggle { min-height: 44px; }
-  #app #view .groups-grid .student-chip-wrap > .remove-group-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
-  #app #view .groups-grid .student-chip-wrap:has(> .remove-group-btn) .student-chip { padding-right: 46px; }
-  #app #view .groups-grid .rider-level-select { height: 34px; }
+  #app #view .groups-grid .rider-more { flex-basis: 48px; }
+  #app #view .groups-grid .rider-drawer > :is(.rider-access-toggle, .remove-group-btn) { min-height: 44px; }
+  #app #view .groups-grid .rider-level-select { height: 40px; }
+  #app #view .groups-grid .group-fold { min-height: 44px; }
 }
+
+/* ---- Event list: green = run made, amber = no run yet ---- */
+#contest-event-backdrop .contest-attendee-section { --run-yes: #4fd08b; --run-no: #f2b04b; }
+html[data-theme="light"] #contest-event-backdrop .contest-attendee-section { --run-yes: #17713f; --run-no: #935200; }
+#contest-event-backdrop .contest-run-tally { display: flex; flex-wrap: wrap; gap: 8px; }
+#contest-event-backdrop .contest-run-tally span { padding: 5px 11px; border-radius: 999px; font: 800 .74rem var(--body); white-space: nowrap; }
+#contest-event-backdrop .contest-attendee-section .has-run { --run-tone: var(--run-yes); }
+#contest-event-backdrop .contest-attendee-section .no-run { --run-tone: var(--run-no); }
+#contest-event-backdrop .contest-run-tally span { color: var(--run-tone); background: color-mix(in srgb, var(--run-tone) 15%, transparent); }
+body:has(#app .app-shell) #contest-event-backdrop .contest-attendee-section .contest-attendee-row:is(.has-run, .no-run) { border-color: color-mix(in srgb, var(--run-tone) 42%, var(--line)); box-shadow: inset 4px 0 0 var(--run-tone); }
+body:has(#app .app-shell.coach-shell) #contest-event-backdrop .contest-attendee-section .contest-attendee-row:is(.has-run, .no-run) .contest-attendee-copy small { color: var(--run-tone); font-weight: 700; font-size: .78rem; }
+body:has(#app .app-shell.coach-shell) #contest-event-backdrop .contest-attendee-section .contest-attendee-row:is(.has-run, .no-run) .contest-rider-run-button:first-child { color: var(--run-tone); border-color: color-mix(in srgb, var(--run-tone) 55%, transparent); background: color-mix(in srgb, var(--run-tone) 13%, var(--event-roster-card)); }

@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.249";
+const RELEASE_VERSION = "2.14.250";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -427,6 +427,11 @@ async function saveRiderLevel(event) {
     const index = levels.indexOf(other.value);
     other.dataset.levelTone = other.value ? (index < 0 ? "x" : String(index % 6)) : "";
     other.dataset.previous = other.value;
+    document.querySelectorAll(`[data-rider-level-label="${CSS.escape(athleteId)}"]`).forEach((label) => {
+      label.textContent = other.value;
+      label.dataset.levelTone = other.dataset.levelTone;
+      label.hidden = !other.value;
+    });
   });
   cacheClear("roster");
 }
@@ -11152,18 +11157,28 @@ function contestEventCourseHtml(item = {}, viewOptions = {}) {
   return `<section class="contest-event-course-card unavailable"><div class="contest-course-icon" aria-hidden="true">⌖</div><div><div class="eyebrow">Event course</div><strong>COURSE PHOTO COMING SOON</strong><small>Your coach has not added the park image yet.</small></div></section>`;
 }
 
+// Coaches see who has a run for this event at a glance. Null means "not a rider you coach".
+function eventRunCountFor(item, attendee, runs, roster) {
+  if (attendee.athlete_id === state.user?.id || !roster.some((athlete) => athlete.id === attendee.athlete_id)) return null;
+  return runs.filter((run) => run.contest_item_id === item.id && run.athlete_id === attendee.athlete_id && !run.archived_at).length;
+}
+
 function contestEventModalHtml(item = {}, attendees = [], runs = [], roster = [], viewOptions = {}) {
   const parentView = Boolean(viewOptions.parentView || state.profile?.role === "parent");
   const viewerAthleteId = viewOptions.viewerAthleteId || state.user?.id;
   const going = attendees.some((row) => row.athlete_id === viewerAthleteId);
   const linkedRuns = runs.filter((run) => run.contest_item_id === item.id && !run.archived_at).length;
   const coachView = isCoachRole(state.profile?.role) && !parentView;
+  const runCounts = new Map(coachView ? attendees.map((row) => [row.athlete_id, eventRunCountFor(item, row, runs, roster)]).filter(([, count]) => count !== null) : []);
+  const withRun = [...runCounts.values()].filter(Boolean).length;
+  const runState = (row) => runCounts.has(row.athlete_id) ? (runCounts.get(row.athlete_id) ? "has-run" : "no-run") : "";
+  const runLabel = (row) => { const count = runCounts.get(row.athlete_id); return count ? `✓ ${count} run${count === 1 ? "" : "s"} made` : "No run yet"; };
   return `<section class="contest-event-modal" role="dialog" aria-modal="true" aria-labelledby="contest-event-modal-title">
     <header class="contest-event-modal-head"><div><div class="eyebrow">Upcoming event</div><h2 id="contest-event-modal-title">${escapeHtml(item.title)}</h2>${contestEventStatusHtml(item)}<p>${item.due_at ? contestEventDateLabel(item) : "Date to be confirmed"}${item.end_at ? ` → ${contestEventDateLabel(item, "end_at")}` : ""}</p></div><button class="contest-event-modal-close" type="button" data-close-contest-event aria-label="Close event">×</button></header>
     ${item.details ? `<div class="contest-event-location"><span aria-hidden="true">⌖</span><strong>${escapeHtml(item.details)}</strong></div>` : ""}
     ${contestEventCourseHtml(item, viewOptions)}
-    <div class="contest-attendee-section"><div class="panel-head"><div><div class="panel-title">Who's going</div><div class="panel-meta">${attendees.length} confirmed</div></div></div>
-      <div class="contest-attendee-list">${attendees.length ? attendees.map((row) => `<div class="contest-attendee-row">${avatarHtml(row.profile || {}, "contest-attendee-avatar")}<div class="contest-attendee-copy"><strong>${escapeHtml(row.profile?.display_name || "JKCREW member")}${row.athlete_id === viewerAthleteId ? (parentView ? " · Your child" : " · You") : ""}</strong><small>${row.athlete_id === viewerAthleteId && coachView ? "Confirmed coach" : "Confirmed rider"}</small></div>${parentView ? "" : coachEventAttendeeRunActionHtml(item, row, runs, roster)}</div>`).join("") : `<div class="contest-empty"><strong>Nobody confirmed yet</strong><span>Attendance can be updated below.</span></div>`}</div>
+    <div class="contest-attendee-section"><div class="panel-head"><div><div class="panel-title">Who's going</div><div class="panel-meta">${attendees.length} confirmed</div></div>${runCounts.size ? `<div class="contest-run-tally"><span class="has-run">${withRun} with a run</span><span class="no-run">${runCounts.size - withRun} no run yet</span></div>` : ""}</div>
+      <div class="contest-attendee-list">${attendees.length ? attendees.map((row) => `<div class="contest-attendee-row ${runState(row)}">${avatarHtml(row.profile || {}, "contest-attendee-avatar")}<div class="contest-attendee-copy"><strong>${escapeHtml(row.profile?.display_name || "JKCREW member")}${row.athlete_id === viewerAthleteId ? (parentView ? " · Your child" : " · You") : ""}</strong><small>${runState(row) ? runLabel(row) : row.athlete_id === viewerAthleteId && coachView ? "Confirmed coach" : "Confirmed rider"}</small></div>${parentView ? "" : coachEventAttendeeRunActionHtml(item, row, runs, roster)}</div>`).join("") : `<div class="contest-empty"><strong>Nobody confirmed yet</strong><span>Attendance can be updated below.</span></div>`}</div>
     </div>
     ${coachView ? coachContestEventEditorHtml(item) : ""}
     ${coachView ? coachEventAttendanceEditorHtml(item, attendees, roster) : ""}
@@ -17425,6 +17440,43 @@ async function savePlannedWeeklyAssignments(event) {
   }
 }
 
+function riderLevelTone(level, levels = DEFAULT_RIDER_LEVELS) {
+  if (!level) return "";
+  const index = levels.indexOf(level);
+  return index < 0 ? "x" : String(index % 6);
+}
+
+// Which training groups this coach has folded away, remembered on this device.
+const foldedGroupsKey = () => `jkcrew:folded-groups:${state.user?.id || ""}`;
+function foldedCoachGroups() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(foldedGroupsKey()) || "[]");
+    return new Set(Array.isArray(saved) ? saved : []);
+  } catch (_) { return new Set(); }
+}
+
+function toggleCoachGroupFold(event) {
+  const button = event.currentTarget, folded = foldedCoachGroups(), groupId = button.dataset.foldGroup;
+  const fold = button.getAttribute("aria-expanded") === "true";
+  if (fold) folded.add(groupId); else folded.delete(groupId);
+  button.setAttribute("aria-expanded", String(!fold));
+  button.closest(".group-column")?.classList.toggle("is-folded", fold);
+  try { localStorage.setItem(foldedGroupsKey(), JSON.stringify([...folded])); } catch (_) { /* Still folds for this visit. */ }
+}
+
+// One rider's options are open at a time, so the board stays short.
+function toggleRiderDrawer(event) {
+  const button = event.currentTarget, open = button.getAttribute("aria-expanded") !== "true";
+  document.querySelectorAll("[data-rider-drawer]").forEach((other) => {
+    const show = open && other === button, card = other.closest(".student-chip-wrap");
+    other.setAttribute("aria-expanded", String(show));
+    card?.classList.toggle("is-open", show);
+    const drawer = card?.querySelector(".rider-drawer");
+    if (drawer) drawer.hidden = !show;
+  });
+  state.openRiderDrawer = open ? button.dataset.riderDrawer : null;
+}
+
 async function renderCrew() {
   const [roster, { data: allAthletes, error }, accessResult, teamsResult] = await Promise.all([
     getCoachRoster(),
@@ -17447,35 +17499,40 @@ async function renderCrew() {
   const statuses = statusByAthlete(statusRows);
   const linkedIds = new Set(roster.map((athlete) => athlete.id));
   const available = (allAthletes || []).filter((athlete) => !linkedIds.has(athlete.id));
+  const folded = foldedCoachGroups();
   const groupsHtml = coachGroups.map(([groupId, label]) => {
+    const isFolded = folded.has(groupId);
     const athletes = roster.filter((athlete) => (athlete.groupNames || [athlete.groupName]).includes(groupId));
     const students = athletes.length ? athletes.map((athlete) => {
       const status = statuses.get(athlete.id) || {};
       const access = accessById.get(athlete.id) || {};
+      const levels = riderLevelsForTeam(teamLevels, athlete.teamId), drawerKey = `${groupId}:${athlete.id}`, open = state.openRiderDrawer === drawerKey;
       return `
-      <div class="student-chip-wrap ${access.features_disabled ? "features-disabled" : ""}">
-        <div class="student-chip-main">
-        <button class="student-chip" type="button" draggable="true" data-athlete-id="${athlete.id}" data-open-student="${athlete.id}">
-          ${avatarHtml(athlete, "student-chip-avatar")}
-          <span><strong>${escapeHtml(athlete.display_name)}</strong>${access.features_disabled ? '<small class="rider-access-label">Dashboard only</small>' : ""}</span>
-        </button>
-        ${riderLevelSelectHtml(athlete, riderLevelsForTeam(teamLevels, athlete.teamId))}
-        <span class="year-goal-tag" data-year-goal-tag="${athlete.id}" hidden></span>
+      <div class="student-chip-wrap ${access.features_disabled ? "features-disabled" : ""} ${open ? "is-open" : ""}">
+        <div class="rider-row">
+          <button class="student-chip" type="button" draggable="true" data-athlete-id="${athlete.id}" data-open-student="${athlete.id}">
+            ${avatarHtml(athlete, "student-chip-avatar")}
+            <span><strong>${escapeHtml(athlete.display_name)}</strong><small class="rider-row-meta"><b data-rider-level-label="${athlete.id}" data-level-tone="${riderLevelTone(athlete.riderLevel, levels)}" ${athlete.riderLevel ? "" : "hidden"}>${escapeHtml(athlete.riderLevel || "")}</b>${access.recovery_mode ? '<b class="rider-recovery-label">Recovery</b>' : ""}<b class="year-goal-tag" data-year-goal-tag="${athlete.id}" hidden></b></small>${access.features_disabled ? '<small class="rider-access-label">Dashboard only</small>' : ""}</span>
+          </button>
+          <button class="rider-more" type="button" data-rider-drawer="${escapeHtml(drawerKey)}" aria-expanded="${open}" aria-label="Options for ${escapeHtml(athlete.display_name)}"><span aria-hidden="true">▾</span></button>
         </div>
-        ${riderAccessToggleHtml(athlete, access)}
-        <button class="rider-access-toggle recovery-access-toggle ${access.recovery_mode ? "is-recovery" : ""}" type="button" data-open-recovery="${escapeHtml(athlete.id)}" aria-label="Manage recovery for ${escapeHtml(athlete.display_name)}">${access.recovery_mode ? "Recovery on" : "Recovery"}</button>
-        ${(athlete.groupNames || [athlete.groupName]).length > 1 ? `<button class="remove-group-btn" type="button" data-remove-athlete-group="${athlete.id}" data-remove-group="${groupId}" aria-label="Remove ${escapeHtml(athlete.display_name)} from ${escapeHtml(label)}">×</button>` : ""}
+        <div class="rider-drawer" ${open ? "" : "hidden"}>
+          <label class="rider-drawer-level"><span>Level</span>${riderLevelSelectHtml(athlete, levels)}</label>
+          ${riderAccessToggleHtml(athlete, access)}
+          <button class="rider-access-toggle recovery-access-toggle ${access.recovery_mode ? "is-recovery" : ""}" type="button" data-open-recovery="${escapeHtml(athlete.id)}" aria-label="Manage recovery for ${escapeHtml(athlete.display_name)}">${access.recovery_mode ? "Recovery on" : "Recovery"}</button>
+          ${(athlete.groupNames || [athlete.groupName]).length > 1 ? `<button class="remove-group-btn" type="button" data-remove-athlete-group="${athlete.id}" data-remove-group="${groupId}" aria-label="Remove ${escapeHtml(athlete.display_name)} from ${escapeHtml(label)}">Remove from ${escapeHtml(label)}</button>` : ""}
+        </div>
       </div>`;
     }).join("") : `<div class="empty compact-empty">${groupId === "elite" ? "Choose Elite Riders in a rider’s profile, or drag them here." : groupId === injuredGroupId ? "Drop injured athletes here." : "Drop students here."}</div>`;
     const groupMeta = groupId === injuredGroupId
       ? `${athletes.length} athlete${athletes.length === 1 ? "" : "s"} out injured`
       : groupId === "elite" ? `${athletes.length} rider${athletes.length === 1 ? "" : "s"}`
       : `${athletes.length} student${athletes.length === 1 ? "" : "s"}`;
-    return `<section class="group-column group-${groupId}" data-group="${groupId}"><div class="group-head"><div><div class="panel-title">${escapeHtml(label)}</div><div class="panel-meta">${groupMeta}</div></div><span class="group-head-actions">${isCustomCoachGroup(groupId) && !athletes.length ? `<button class="group-rename-btn" type="button" data-remove-group-id="${groupId}" aria-label="Remove ${escapeHtml(label)}" title="Remove empty group">🗑</button>` : ""}<button class="group-rename-btn" type="button" data-rename-group="${groupId}" aria-label="Rename ${escapeHtml(label)}" title="Rename group">✎</button></span></div><div class="group-list">${students}</div></section>`;
+    return `<section class="group-column group-${groupId} ${isFolded ? "is-folded" : ""}" data-group="${groupId}"><div class="group-head"><button class="group-fold" type="button" data-fold-group="${groupId}" aria-expanded="${!isFolded}"><span class="panel-title">${escapeHtml(label)} <i aria-hidden="true">▾</i></span><span class="panel-meta">${groupMeta}</span></button><span class="group-head-actions">${isCustomCoachGroup(groupId) && !athletes.length ? `<button class="group-rename-btn" type="button" data-remove-group-id="${groupId}" aria-label="Remove ${escapeHtml(label)}" title="Remove empty group">🗑</button>` : ""}<button class="group-rename-btn" type="button" data-rename-group="${groupId}" aria-label="Rename ${escapeHtml(label)}" title="Rename group">✎</button></span></div><div class="group-list">${students}</div></section>`;
   }).join("");
   const options = available.map((athlete) => `<option value="${athlete.id}">${escapeHtml(athlete.display_name)}</option>`).join("");
   document.querySelector("#view").innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Coach dashboard</div><div class="riders-title"><h1>Training <span>groups</span></h1><b>${roster.length} rider${roster.length === 1 ? "" : "s"}</b></div><p>Drag students between groups, or click a student to open their profile.</p></div></div>
+    <div class="page-head"><div><div class="eyebrow">Coach dashboard</div><div class="riders-title"><h1>Training <span>groups</span></h1><b>${roster.length} rider${roster.length === 1 ? "" : "s"}</b></div><p>Tap a rider for their profile, or ▾ for their options. Drag riders between groups.</p></div></div>
     ${available.length ? `<section class="panel new-riders-panel"><div class="panel-head"><div><div class="panel-title">New riders to add (${available.length})</div><div class="panel-meta">They joined your team with an invite. Add them, then drag them into a group.</div></div></div>
       <div class="new-riders-names">${available.slice(0, 12).map((athlete) => `<span>${escapeHtml(athlete.display_name)}</span>`).join("")}${available.length > 12 ? `<span>+${available.length - 12} more</span>` : ""}</div></section>` : ""}
     <div data-year-goals-team></div>
@@ -17515,6 +17572,8 @@ async function renderCrew() {
       if (athleteId) await addAthleteToGroup(athleteId, group.dataset.group);
     });
   });
+  document.querySelectorAll("[data-rider-drawer]").forEach((button) => button.addEventListener("click", toggleRiderDrawer));
+  document.querySelectorAll("[data-fold-group]").forEach((button) => button.addEventListener("click", toggleCoachGroupFold));
   document.querySelectorAll("[data-remove-athlete-group]").forEach((button) => button.addEventListener("click", () => removeAthleteFromGroup(button.dataset.removeAthleteGroup, button.dataset.removeGroup)));
   document.querySelectorAll("[data-rider-access-toggle]").forEach(button => button.addEventListener("click", toggleRiderFeatureAccess));
   document.querySelectorAll("[data-rename-group]").forEach((button) => button.addEventListener("click", () => renameCoachGroup(button.dataset.renameGroup)));
