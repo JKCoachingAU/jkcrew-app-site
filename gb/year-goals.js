@@ -588,14 +588,15 @@
     const current = () => !destroyed && element.isConnected;
     function render() {
       if (!current()) return;
+      const wasOpen = Boolean(element.querySelector('.year-goals-coach > details')?.open);
       const goals = data?.goals || [];
       const done = goals.filter(goal => goal.completed_at).length;
       const pending = goals.filter(goal => goal.completed_at && !goal.proof_confirmed_at).length;
-      element.innerHTML = `<section class="panel year-goals-coach" aria-label="${YEAR} goals">
-        <div class="panel-head"><div><div class="panel-title">${YEAR} goals</div><div class="panel-meta">Private to ${esc(athleteName)} and their coaches${goals.length ? ` · ${done} of ${goals.length} done` : ''}${pending ? ` · <b class="year-goal-tag is-pending">${pending} to confirm</b>` : ''}</div></div></div>
+      element.innerHTML = `<section class="panel year-goals-team year-goals-coach" aria-label="${YEAR} goals">
+        <details ${wasOpen ? 'open' : ''}><summary><div><div class="panel-title">${YEAR} goals</div><div class="panel-meta">Private to ${esc(athleteName)} and their coaches${goals.length ? ` · ${done} of ${goals.length} done` : ''}${pending ? ` · <b class="year-goal-tag is-pending">${pending} to confirm</b>` : ''}</div></div><span class="year-goals-team-toggle" aria-hidden="true"></span></summary>
         ${goals.length ? groupsHtml(goals, goal => coachRow(goal, { actions: true, onClip: onOpenClip ? '1' : '' })) : `<div class="empty compact-empty">${esc(athleteName)} hasn’t set ${YEAR} goals yet. The set-up pops up when they next open the app and stays until it’s done.</div>`}
         <form class="year-goals-ratings-form"><div class="year-goals-ratings-title">Out of 10 · rider’s score beside yours · big gaps are highlighted</div>${ratingsTable(data?.ratings, { editable: true })}<button class="secondary-btn compact-btn" type="submit">Save my scores</button></form>
-        <form class="year-goals-note-form"><div class="field"><label for="year-goals-note">Your note to ${esc(athleteName)}</label><textarea id="year-goals-note" maxlength="600" placeholder="Shown on their goals card on Home.">${esc(data?.coach_note || '')}</textarea></div><button class="secondary-btn compact-btn" type="submit">Save note</button></form>
+        <form class="year-goals-note-form"><div class="field"><label for="year-goals-note">Your note to ${esc(athleteName)}</label><textarea id="year-goals-note" maxlength="600" placeholder="Shown on their goals card on Home.">${esc(data?.coach_note || '')}</textarea></div><button class="secondary-btn compact-btn" type="submit">Save note</button></form></details>
       </section>`;
       element.querySelector('.year-goals-note-form').addEventListener('submit', async event => {
         event.preventDefault();

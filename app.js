@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.250";
+const RELEASE_VERSION = "2.14.251";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -3370,6 +3370,7 @@ async function navigate(view, options = {}) {
   if (liveRun && view !== "contests" && !await leaveLiveRun()) return;
   if (state.user?.id !== viewerId || state.sessionSetupVersion !== setupVersion) return;
   if (view !== previousView) dismissDailyFinishForNavigation();
+  if (view === "crew" && !["crew", "student", "recovery"].includes(previousView)) { state.openCoachGroups = null; state.openRiderDrawer = null; }
   if (view === previousView && view === "videoReviews" && (state.videoReviewRecording || state.videoReviewRecordingStarting)) return;
   if (previousView === "videoReviews" && view !== "videoReviews") {
     const hasActiveCapture = Boolean(state.videoReviewRecording || state.videoReviewRecordingStarting);
@@ -17446,22 +17447,18 @@ function riderLevelTone(level, levels = DEFAULT_RIDER_LEVELS) {
   return index < 0 ? "x" : String(index % 6);
 }
 
-// Which training groups this coach has folded away, remembered on this device.
-const foldedGroupsKey = () => `jkcrew:folded-groups:${state.user?.id || ""}`;
-function foldedCoachGroups() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(foldedGroupsKey()) || "[]");
-    return new Set(Array.isArray(saved) ? saved : []);
-  } catch (_) { return new Set(); }
+// Groups start closed every time the Riders page is opened. Open ones survive a redraw
+// (moving or removing a rider) and a trip to a rider's profile and back.
+function openCoachGroups() {
+  if (!(state.openCoachGroups instanceof Set)) state.openCoachGroups = new Set();
+  return state.openCoachGroups;
 }
 
 function toggleCoachGroupFold(event) {
-  const button = event.currentTarget, folded = foldedCoachGroups(), groupId = button.dataset.foldGroup;
-  const fold = button.getAttribute("aria-expanded") === "true";
-  if (fold) folded.add(groupId); else folded.delete(groupId);
+  const button = event.currentTarget, fold = button.getAttribute("aria-expanded") === "true";
+  if (fold) openCoachGroups().delete(button.dataset.foldGroup); else openCoachGroups().add(button.dataset.foldGroup);
   button.setAttribute("aria-expanded", String(!fold));
   button.closest(".group-column")?.classList.toggle("is-folded", fold);
-  try { localStorage.setItem(foldedGroupsKey(), JSON.stringify([...folded])); } catch (_) { /* Still folds for this visit. */ }
 }
 
 // One rider's options are open at a time, so the board stays short.
@@ -17499,9 +17496,8 @@ async function renderCrew() {
   const statuses = statusByAthlete(statusRows);
   const linkedIds = new Set(roster.map((athlete) => athlete.id));
   const available = (allAthletes || []).filter((athlete) => !linkedIds.has(athlete.id));
-  const folded = foldedCoachGroups();
   const groupsHtml = coachGroups.map(([groupId, label]) => {
-    const isFolded = folded.has(groupId);
+    const isFolded = !openCoachGroups().has(groupId);
     const athletes = roster.filter((athlete) => (athlete.groupNames || [athlete.groupName]).includes(groupId));
     const students = athletes.length ? athletes.map((athlete) => {
       const status = statuses.get(athlete.id) || {};
@@ -17524,27 +17520,27 @@ async function renderCrew() {
         </div>
       </div>`;
     }).join("") : `<div class="empty compact-empty">${groupId === "elite" ? "Choose Elite Riders in a rider’s profile, or drag them here." : groupId === injuredGroupId ? "Drop injured athletes here." : "Drop students here."}</div>`;
-    const groupMeta = groupId === injuredGroupId
+    const groupMeta = groupId === injuredGroupId && /injur/i.test(label)
       ? `${athletes.length} athlete${athletes.length === 1 ? "" : "s"} out injured`
-      : groupId === "elite" ? `${athletes.length} rider${athletes.length === 1 ? "" : "s"}`
+      : ["elite", injuredGroupId].includes(groupId) ? `${athletes.length} rider${athletes.length === 1 ? "" : "s"}`
       : `${athletes.length} student${athletes.length === 1 ? "" : "s"}`;
     return `<section class="group-column group-${groupId} ${isFolded ? "is-folded" : ""}" data-group="${groupId}"><div class="group-head"><button class="group-fold" type="button" data-fold-group="${groupId}" aria-expanded="${!isFolded}"><span class="panel-title">${escapeHtml(label)} <i aria-hidden="true">▾</i></span><span class="panel-meta">${groupMeta}</span></button><span class="group-head-actions">${isCustomCoachGroup(groupId) && !athletes.length ? `<button class="group-rename-btn" type="button" data-remove-group-id="${groupId}" aria-label="Remove ${escapeHtml(label)}" title="Remove empty group">🗑</button>` : ""}<button class="group-rename-btn" type="button" data-rename-group="${groupId}" aria-label="Rename ${escapeHtml(label)}" title="Rename group">✎</button></span></div><div class="group-list">${students}</div></section>`;
   }).join("");
   const options = available.map((athlete) => `<option value="${athlete.id}">${escapeHtml(athlete.display_name)}</option>`).join("");
   document.querySelector("#view").innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Coach dashboard</div><div class="riders-title"><h1>Training <span>groups</span></h1><b>${roster.length} rider${roster.length === 1 ? "" : "s"}</b></div><p>Tap a rider for their profile, or ▾ for their options. Drag riders between groups.</p></div></div>
+    <div class="page-head"><div><div class="eyebrow">Coach dashboard</div><div class="riders-title"><h1>Training <span>groups</span></h1><b>${roster.length} rider${roster.length === 1 ? "" : "s"}</b></div><p>Tap a group to open it. Tap a rider for their profile, or ▾ for their options.</p></div></div>
     ${available.length ? `<section class="panel new-riders-panel"><div class="panel-head"><div><div class="panel-title">New riders to add (${available.length})</div><div class="panel-meta">They joined your team with an invite. Add them, then drag them into a group.</div></div></div>
       <div class="new-riders-names">${available.slice(0, 12).map((athlete) => `<span>${escapeHtml(athlete.display_name)}</span>`).join("")}${available.length > 12 ? `<span>+${available.length - 12} more</span>` : ""}</div></section>` : ""}
     <div data-year-goals-team></div>
     <section class="groups-grid">${groupsHtml}<button class="group-add-tile" type="button" data-add-group aria-label="Add a training group"><span aria-hidden="true">+</span>Add group</button></section>
-    <section class="panel"><div class="panel-head"><div class="panel-title">Add an athlete</div><div class="panel-meta">They need an account first</div></div>
-      ${available.length ? `<form id="add-athlete-form" class="trick-form"><div class="field"><label for="athlete-id">Available athletes</label><select id="athlete-id" name="athleteId">${options}</select></div><button class="primary-btn" type="submit">Add to crew</button></form>` : `<div class="empty">Every available athlete is already linked.</div>`}
-    </section>
+    ${available.length ? `<section class="panel"><div class="panel-head"><div class="panel-title">Add an athlete</div><div class="panel-meta">They need an account first</div></div>
+      <form id="add-athlete-form" class="trick-form"><div class="field"><label for="athlete-id">Available athletes</label><select id="athlete-id" name="athleteId">${options}</select></div><button class="primary-btn" type="submit">Add to crew</button></form>
+    </section>` : ""}
     <section class="panel"><div class="panel-head"><div><div class="panel-title">Create a student profile</div><div class="panel-meta">Makes their private login and adds them to your crew</div></div></div>
-      <form id="create-student-form" class="student-account-form">
-        <div class="field"><label for="student-name">Student name</label><input id="student-name" name="displayName" required placeholder="Rider name"></div>
-        <div class="field"><label for="student-email">Student or parent email</label><input id="student-email" name="email" type="email" required placeholder="student@example.com"></div>
-        <div class="field"><label for="student-password">Temporary password</label><input id="student-password" name="password" type="password" minlength="8" required placeholder="At least 8 characters"></div>
+      <form id="create-student-form" class="student-account-form" autocomplete="off">
+        <div class="field"><label for="student-name">Student name</label><input id="student-name" name="displayName" autocomplete="off" required placeholder="Rider name"></div>
+        <div class="field"><label for="student-email">Student or parent email</label><input id="student-email" name="email" type="email" autocomplete="off" data-1p-ignore data-lpignore="true" required placeholder="student@example.com"></div>
+        <div class="field"><label for="student-password">Temporary password</label><input id="student-password" name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></div>
         <button class="primary-btn" type="submit">Create and add student</button>
       </form>
     </section>`;
@@ -22008,6 +22004,20 @@ function videoReviewCardHtml(request) {
   </article>`;
 }
 
+// Everything beyond the "Needs reply" queue is browsed by the month each clip was uploaded, newest first.
+function clipsByMonthHtml(requests = []) {
+  const months = new Map();
+  [...requests].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).forEach((request) => {
+    const uploaded = new Date(request.created_at);
+    const label = Number.isNaN(uploaded.getTime()) ? "Date unknown" : new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric", timeZone: teamTimeZone() }).format(uploaded);
+    months.set(label, [...(months.get(label) || []), request]);
+  });
+  return [...months].map(([label, clips]) => {
+    const waiting = clips.filter((clip) => !["replied", "reviewed"].includes(clip.status || "new")).length;
+    return `<details class="clip-month" open><summary><strong>${escapeHtml(label)}</strong><span>${clips.length} clip${clips.length === 1 ? "" : "s"}${waiting ? ` · <b>${waiting} need${waiting === 1 ? "s" : ""} a reply</b>` : ""}</span></summary><div class="coach-review-queue-list">${clips.map(coachReviewQueueItemHtml).join("")}</div></details>`;
+  }).join("");
+}
+
 async function renderVideoReviews() {
   if (!isCoachRole(state.profile?.role)) return navigate("home");
   if (state.videoReviewRecording || state.videoReviewRecordingStarting) return;
@@ -22046,7 +22056,7 @@ async function renderVideoReviews() {
       </div>
     </header>
     <section class="coach-review-console ${activeRequest ? "has-active" : "list-only"}">
-      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>${state.videoReviewStatus === "new" ? "Waiting on you" : "Clips"}</span><strong>Tap a clip to review</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}<div class="coach-review-queue-list">${filtered.length ? filtered.map(coachReviewQueueItemHtml).join("") : `<div class="empty compact-empty">${state.videoReviewStatus === "new" ? "All caught up. Nothing is waiting on a reply." : "No videos match those filters."}</div>`}</div></aside>
+      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>${state.videoReviewStatus === "new" ? "Waiting on you" : "Clips"}</span><strong>Tap a clip to review</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}${filtered.length && state.videoReviewStatus !== "new" ? clipsByMonthHtml(filtered) : `<div class="coach-review-queue-list">${filtered.length ? filtered.map(coachReviewQueueItemHtml).join("") : `<div class="empty compact-empty">${state.videoReviewStatus === "new" ? "All caught up. Nothing is waiting on a reply." : "No videos match those filters."}</div>`}</div>`}</aside>
       <div class="coach-review-active">${activeReviewHtml}</div>
     </section>`;
   // Thumbnails only while browsing the list: once a clip is open, the connection is for that clip.

@@ -1,0 +1,49 @@
+/* Layout tidy: loaded last. One place that keeps every screen consistent on phone, iPad and laptop. */
+
+/* Chat and other shared parts use the rider colours, so every account needs them. */
+.app-shell:not(.rider-shell) {
+  --rider-aqua: var(--aqua, #12dff1); --rider-blue: #3a9cff; --rider-violet: #9254ff;
+  --rider-gold: #f7c83e; --rider-coral: #ff6c55; --rider-tone: var(--rider-aqua);
+}
+html[data-theme="light"] .app-shell:not(.rider-shell) { --rider-gold: #86610a; --rider-coral: #b94229; --rider-blue: #235bc7; }
+
+/* ---- Crew chat ---- */
+#app .board-chat-compose { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+#app .board-chat-compose > :is(.board-replying, .board-compose-shell) { grid-column: 1 / -1; }
+#app .board-compose-shell { padding: 5px; border-radius: 16px; }
+#app .board-compose-shell:focus-within { border-color: var(--aqua); }
+#app .board-compose-shell textarea { display: block; width: 100%; min-height: 44px; margin: 0; padding: 12px 14px; border: 0; border-radius: 12px; background: transparent; box-shadow: none; line-height: 20px; resize: none; }
+#app .board-compose-shell .board-send-btn { min-width: 84px; min-height: 44px; border-radius: 12px; }
+#app .board-chat-compose textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 700px) {
+  #app .board-chat-compose { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  #app .board-chat-compose > * { grid-column: 1; }
+}
+
+/* ---- Riders page ---- */
+#app #view .groups-grid .group-add-tile { min-height: 58px; flex-direction: row; gap: 10px; border-radius: 13px; align-self: start; height: 100%; max-height: 72px; }
+#app #view .groups-grid .group-add-tile span { font-size: 1.3rem; }
+#app #view .student-account-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 10px; }
+#app #view .student-account-form .field { margin: 0; min-width: 0; }
+#app #view .student-account-form :is(input, .primary-btn) { box-sizing: border-box; height: 46px; min-height: 46px; margin: 0; }
+@media (max-width: 1000px) { #app #view .student-account-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } #app #view .student-account-form .field:first-child { grid-column: 1 / -1; } #app #view .student-account-form .primary-btn { grid-column: 1 / -1; width: 100%; } }
+@media (max-width: 560px) { #app #view .student-account-form { grid-template-columns: minmax(0, 1fr); } }
+
+/* Phone chat: heading stays on one line and reactions stay on fewer rows. */
+@media (max-width: 560px) {
+  #app .jkc-chat-head { flex-direction: row; align-items: center; justify-content: space-between; text-align: left; }
+  #app .jkc-chat-live { flex: none; }
+  #app .board-chat-bubble .reaction-btn { min-height: 34px; padding: 4px 9px; font-size: .86rem; }
+}
+
+/* ---- Video reviews ---- */
+@media (min-width: 760px) { #app #view .coach-review-console.list-only .video-review-filters { grid-template-columns: 1fr 1fr 1.4fr; } #app #view .coach-review-console.list-only .video-review-search-field { grid-column: auto; } }
+#app #view .clip-month + .clip-month { margin-top: 14px; }
+#app #view .clip-month > summary { display: flex; align-items: center; gap: 10px; min-height: 40px; margin-bottom: 6px; cursor: pointer; list-style: none; }
+#app #view .clip-month > summary::-webkit-details-marker { display: none; }
+#app #view .clip-month > summary strong { color: var(--text); font: 900 1.1rem var(--display); text-transform: uppercase; }
+#app #view .clip-month > summary span { color: var(--muted); font-size: .8rem; }
+#app #view .clip-month > summary b { color: #f2b04b; font-weight: 700; }
+#app #view .clip-month > summary::after { content: "▾"; margin-left: auto; color: var(--muted); }
+#app #view .clip-month:not([open]) > summary::after { content: "▸"; }
+html[data-theme="light"] #app #view .clip-month > summary b { color: #935200; }
