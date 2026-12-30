@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.247";
+const RELEASE_VERSION = "2.14.248";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -6203,7 +6203,6 @@ function athleteAttention(athlete, data = {}) {
   if (!lastSession) flags.push("No training data for 21 days");
   if (sessions.length === 0) flags.push("Not recording sessions");
   if (dailyAwards === 0) flags.push("Daily Tricks not completed this week");
-  if (weeklyAssignments.length === 0) flags.push("Needs a weekly plan");
   if (weeklyNonDaily >= 6 && sessions.length <= 1) flags.push("May be neglecting weekly tricks");
   return { lastSession, flags };
 }
@@ -6366,12 +6365,6 @@ function currentWeekEvents(events = []) {
 
 function highPriorityTasks(roster = [], commandData = {}, groupedCalendar = []) {
   const dismissedKeys = new Set((commandData.dismissedTasks || []).map((task) => task.task_key));
-  const scheduleByAthlete = (commandData.scheduleRows || []).reduce((map, row) => {
-    const rows = map.get(row.athlete_id) || [];
-    rows.push(row);
-    map.set(row.athlete_id, rows);
-    return map;
-  }, new Map());
   const notificationsByAthlete = (commandData.weeklyNotifications || []).reduce((map, row) => {
     const rows = map.get(row.athlete_id) || [];
     rows.push(row);
@@ -6379,19 +6372,11 @@ function highPriorityTasks(roster = [], commandData = {}, groupedCalendar = []) 
     return map;
   }, new Map());
   const parentCounts = (commandData.parentLinks || []).reduce((map, link) => map.set(link.athlete_id, (map.get(link.athlete_id) || 0) + 1), new Map());
-  const sheetTasks = roster.flatMap((athlete) => {
-    const rows = scheduleByAthlete.get(athlete.id) || [];
-    const tasks = [];
-    if (!rows.length) tasks.push({ key: `sheet:${athlete.id}:missing`, type: "sheet", label: `${athlete.display_name} — sheet not updated this week`, athleteId: athlete.id, priority: "high" });
-    else if (!rows.some((row) => row.category === "daily")) tasks.push({ key: `sheet:${athlete.id}:daily`, type: "sheet", label: `${athlete.display_name} — needs new Daily Tricks`, athleteId: athlete.id, priority: "high" });
-    else if (!rows.some((row) => row.category === "dialled")) tasks.push({ key: `sheet:${athlete.id}:dialled`, type: "sheet", label: `${athlete.display_name} — Dialled tricks need review`, athleteId: athlete.id, priority: "medium" });
-    return tasks;
-  });
   const parentTasks = roster
     .filter((athlete) => parentCounts.get(athlete.id) && !notificationsByAthlete.get(athlete.id)?.some((row) => row.status === "sent"))
     .map((athlete) => ({ key: `parent:${athlete.id}:weekly-update`, type: "parent", label: `${athlete.display_name}'s parent — weekly update not sent`, athleteId: athlete.id, priority: "medium" }));
   const eventTasks = currentWeekEvents(groupedCalendar).slice(0, 5).map((event) => ({ key: `event:${event.eventIds?.join(",") || event.id || event.title}:${event.starts_at}`, type: "event", label: `${event.title} — ${event.riderCount || 0} rider${event.riderCount === 1 ? "" : "s"} attending`, target: "upcoming-events-section", priority: "low" }));
-  return [...sheetTasks.slice(0, 6), ...parentTasks.slice(0, 5), ...eventTasks]
+  return [...parentTasks.slice(0, 5), ...eventTasks]
     .filter((task) => !dismissedKeys.has(task.key))
     .slice(0, 14);
 }
