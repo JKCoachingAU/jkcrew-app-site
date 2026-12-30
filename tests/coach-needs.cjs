@@ -1,0 +1,37 @@
+// Rules for the "Needs you" strip on Coach HQ.
+const assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
+const sandbox = { window: {}, console: { warn() {} }, Date, Map, Set, Math, Number, String, Boolean, Array, Promise, Intl };
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../coach-needs.js"), "utf8"), sandbox);
+const N = sandbox.window.JKCoachNeeds, D = 86400000, now = new Date(2027, 1, 10, 12).getTime(), ago = d => new Date(now - d * D).toISOString();
+const roster = ["Ann", "Bo", "Cy", "Di", "Ed"].map((n, i) => ({ id: `rider${i}-xx-${i}`, display_name: n })), id = i => roster[i].id;
+const labels = o => Array.from(N.collect({ roster, now, ...o }), r => r.label);
+let checks = 0; const eq = (a, b, m) => { assert.deepEqual(a, b, m); checks++; };
+eq(labels({}), [], "nothing waiting shows nothing"); eq(N.html([]), "", "empty strip has no markup");
+eq(labels({ help: [{ id: "c1", athlete_id: id(0), created_at: ago(2.9) }] }), [], "a clip under 3 days is not late");
+const clips = N.collect({ roster, now, help: [{ id: "c1", athlete_id: id(0), created_at: ago(4) }, { id: "c2", athlete_id: id(1), created_at: ago(20) }] });
+eq([clips[0].label, clips[0].detail, clips[0].view], ["2 clips waiting on you", "Oldest: Bo, 20 days ago", "videoReviews"], "late clips");
+const goal = N.collect({ roster, now, goals: [{ athlete_id: id(0), awaiting_confirm: 1 }, { athlete_id: "someone-else", awaiting_confirm: 4 }] });
+eq([goal.length, goal[0].label, goal[0].athleteId], [1, "1 goal to confirm", id(0)], "goals only for own roster, opens that rider");
+const S = (...days) => days.flatMap((d, i) => d == null ? [] : [{ athlete_id: id(i), started_at: ago(d) }]);
+eq(labels({ sessions: S(1, 2, 3, 20), access: [] }), ["1 rider gone quiet"], "a rider who stopped");
+eq(labels({ sessions: S(1, 20, 21, 30), access: [] }), [], "most of the crew quiet is a break");
+eq(labels({ sessions: S(1, 2, 3, 80), access: [] }), [], "long gone riders are not nagged about");
+eq(labels({ sessions: S(1, 2, 3, 20), access: [{ athlete_id: id(3), recovery_mode: true }] }), [], "injured riders are left alone");
+eq(labels({ sessions: S(1, 2, 3, 20), access: null }), [], "no guess when rider access cannot be read");
+const events = [{ id: "ev1", title: "QLD Titles", due_at: new Date(2027, 1, 19, 9).toISOString() }, { id: "ev2", title: "Later", due_at: new Date(2027, 2, 20).toISOString() }, { id: "ev3", title: "TBC", due_at: null }];
+const attendance = [0, 1].map(i => ({ event_id: "ev1", athlete_id: id(i) })).concat({ event_id: "ev1", athlete_id: "coach" }, { event_id: "ev2", athlete_id: id(2) });
+const comp = N.collect({ roster, now, events, attendance, runs: [{ contest_item_id: "ev1", athlete_id: id(0) }] });
+eq([comp.length, comp[0].label, comp[0].detail], [1, "QLD Titles in 9 days", "No run built: Bo"], "comp within two weeks, only riders with no run");
+eq(labels({ events, attendance, runs: null }), [], "no guess when runs cannot be read");
+const reqs = [{ id: "r1", athlete_id: id(2) }];
+eq(labels({ requests: reqs }), ["1 trick request"], "trick requests");
+eq(labels({ requests: reqs, dismissed: [N.collect({ roster, now, requests: reqs })[0].key] }), [], "hidden for the week");
+eq(labels({ requests: [...reqs, { id: "r2", athlete_id: id(3) }], dismissed: [N.collect({ roster, now, requests: reqs })[0].key] }), ["2 trick requests"], "a new one brings the row back");
+const evil = N.html(N.collect({ now, roster: [{ id: "x", display_name: "<img src=x>" }], requests: [{ id: "q", athlete_id: "x" }] }));
+assert(!evil.includes("<img")); checks++;
+(async () => {
+  const query = result => { const q = new Proxy({}, { get: (_, k) => k === "then" ? (r => r(result)) : () => q }); return q; };
+  const loaded = await N.load({ roster, now, client: { rpc: n => query(n === "get_team_year_goals" ? { error: new Error("down") } : { data: [] }), from: () => query({ data: [{ athlete_id: id(0) }] }) } });
+  eq([loaded.goals, loaded.sessions.length, loaded.access.length], [null, 1, 0], "one failed source does not lose the others");
+  console.log(`PASS ${checks} Needs you checks`);
+})();

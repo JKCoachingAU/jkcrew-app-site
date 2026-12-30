@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.248";
+const RELEASE_VERSION = "2.14.249";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -6361,39 +6361,6 @@ function currentWeekEvents(events = []) {
     const time = new Date(event.starts_at).getTime();
     return Number.isFinite(time) && time >= start && time < end;
   });
-}
-
-function highPriorityTasks(roster = [], commandData = {}, groupedCalendar = []) {
-  const dismissedKeys = new Set((commandData.dismissedTasks || []).map((task) => task.task_key));
-  const notificationsByAthlete = (commandData.weeklyNotifications || []).reduce((map, row) => {
-    const rows = map.get(row.athlete_id) || [];
-    rows.push(row);
-    map.set(row.athlete_id, rows);
-    return map;
-  }, new Map());
-  const parentCounts = (commandData.parentLinks || []).reduce((map, link) => map.set(link.athlete_id, (map.get(link.athlete_id) || 0) + 1), new Map());
-  const parentTasks = roster
-    .filter((athlete) => parentCounts.get(athlete.id) && !notificationsByAthlete.get(athlete.id)?.some((row) => row.status === "sent"))
-    .map((athlete) => ({ key: `parent:${athlete.id}:weekly-update`, type: "parent", label: `${athlete.display_name}'s parent — weekly update not sent`, athleteId: athlete.id, priority: "medium" }));
-  const eventTasks = currentWeekEvents(groupedCalendar).slice(0, 5).map((event) => ({ key: `event:${event.eventIds?.join(",") || event.id || event.title}:${event.starts_at}`, type: "event", label: `${event.title} — ${event.riderCount || 0} rider${event.riderCount === 1 ? "" : "s"} attending`, target: "upcoming-events-section", priority: "low" }));
-  return [...parentTasks.slice(0, 5), ...eventTasks]
-    .filter((task) => !dismissedKeys.has(task.key))
-    .slice(0, 14);
-}
-
-function highPriorityTodoHtml(tasks = []) {
-  if (!tasks.length) return "";
-  const taskRow = (task) => `<div class="priority-task-row">
-    <button class="priority-task ${task.priority}" type="button" ${task.athleteId ? `data-open-student="${task.athleteId}"` : ""} ${task.target ? `data-command-scroll="${task.target}"` : ""}>
-      <span>${task.priority === "high" ? "!" : task.priority === "medium" ? "•" : "→"}</span>
-      <strong>${escapeHtml(task.label)}</strong>
-    </button>
-    <button class="dismiss-task-btn" type="button" data-dismiss-task="${escapeHtml(task.key)}" aria-label="Remove ${escapeHtml(task.label)} from this week's to do list">×</button>
-  </div>`;
-  const visibleRows = tasks.slice(0, 3).map(taskRow).join("");
-  const extraTasks = tasks.slice(3);
-  const overflow = extraTasks.length ? `<details class="priority-more"><summary>View ${extraTasks.length} more task${extraTasks.length === 1 ? "" : "s"}</summary><div class="priority-list">${extraTasks.map(taskRow).join("")}</div></details>` : "";
-  return `<section class="panel high-priority-panel coach-tone-coral"><div class="panel-head"><div><div class="panel-title">Priority Actions</div><div class="panel-meta">${tasks.length} private coach task${tasks.length === 1 ? "" : "s"} this week</div></div></div><div class="priority-list">${visibleRows}</div>${overflow}</section>`;
 }
 
 function commandMetricCard(label, value, meta, action = {}) {
@@ -14325,8 +14292,9 @@ async function renderCoachCommand() {
     <section class="command-page-hero"><div><div class="eyebrow">Coach command centre</div><h1>Coach <span>HQ</span></h1><p>Your riders, priorities and weekly operations at a glance.</p></div><button class="command-start-button" data-view="sessionViewer" type="button"><span>Start Coaching</span><small>Open live Session Viewer</small><b aria-hidden="true">→</b></button></section>
     <section class="command-metrics" aria-label="Coach overview" data-command-metrics>${metricsHtml()}</section>
     <div data-command-roster-status role="status">Loading your riders…</div>
+    <div data-command-tasks><p class="needs-you-loading" role="status">Checking what needs you…</p></div>
     <div id="other-landed-reviews-section" data-command-other-landed></div>
-    <div data-command-tasks>${pendingHtml("Priority tasks")}</div>
+    <div data-command-activity></div>
     <details class="command-message-accordion coach-tone-purple" data-command-messages><summary><span><strong>Message the Crew</strong><small>Send a rider, group or parent update</small></span><span class="command-message-count" data-command-message-count>Open to load</span><span class="command-hub-chevron" aria-hidden="true">+</span></summary><div class="command-message-body" data-command-message-body>${pendingHtml("Messages")}</div></details>
     <section class="panel command-leaderboard-panel coach-tone-gold"><div class="panel-head"><div><div class="panel-title">Leaderboard preview</div><div class="panel-meta">Top 5 riders this week</div></div></div><div data-command-leaderboard role="status">Loading weekly rankings…</div></section>
     <section id="upcoming-events-section" class="panel shared-events-panel athlete-event-palette command-upcoming-events-panel coach-tone-gold"><div class="shared-events-head"><div><div class="eyebrow">Events & private planning</div><h2>Upcoming events</h2><p>Open Events & Runs to manage your crew’s events.</p></div><span class="command-event-count" data-command-event-count>Loading…</span></div><div data-command-events>${pendingHtml("Events")}</div></section>
@@ -14336,6 +14304,22 @@ async function renderCoachCommand() {
   bindControls(view);
   state.la28CountdownMount = mountLa28Countdown(view.querySelector("[data-la28-countdown]"), isCurrent);
   const crownTarget = view.querySelector("[data-command-crown-content]");
+  let needsDetails = {}, needsRuns = null;
+  // Only what is really waiting. Repainted as each optional source arrives.
+  const paintNeeds = () => {
+    if (!isCurrent() || !commandData || !roster) return;
+    const target = view.querySelector("[data-command-tasks]"), needs = window.JKCoachNeeds;
+    if (!target) return;
+    const dismissed = [...(commandData.dismissedTasks || []).map(task => task.task_key), ...(state.dismissedNeeds?.userId === viewerId ? state.dismissedNeeds.keys : [])];
+    target.innerHTML = needs ? needs.html(needs.collect({ roster, help: commandData.helpRequests || [], requests: commandData.trickRequests || [], ...needsDetails,
+      events: sharedEventData?.events || null, attendance: sharedEventData?.attendance || [], runs: needsRuns, dismissed })) : "";
+    bindControls(target);
+  };
+  const loadNeedsRuns = async () => {
+    if (!isCurrent() || !roster?.length || !sharedEventData || !window.JKCoachNeeds) return;
+    const runs = await window.JKCoachNeeds.loadRuns({ client, roster, events: sharedEventData.events });
+    if (isCurrent()) { needsRuns = runs; paintNeeds(); }
+  };
   const paintCrowns = () => {
     if (!isCurrent() || parkKings === null) return;
     const holder = view.querySelector("[data-command-crowns]");
@@ -14358,7 +14342,7 @@ async function renderCoachCommand() {
   const loadEvents = runPanel("events", eventsTarget, "Events", getSharedUpcomingEventData, data => {
     sharedEventData = data; eventsTarget.innerHTML = coachSharedEventsSummaryHtml(data.events, data.attendance);
     view.querySelector("[data-command-event-count]").textContent = `${data.events.length} upcoming`;
-    bindControls(eventsTarget); paintMetrics();
+    bindControls(eventsTarget); paintMetrics(); void loadNeedsRuns();
   });
   const showRanking = () => {
     const revision = ++rankingRevision;
@@ -14374,16 +14358,15 @@ async function renderCoachCommand() {
     view.querySelector("[data-command-roster-status]").textContent = rows.length ? "" : "No students are linked yet. Open Riders to add your first student.";
     paintMetrics();
     if (!rows.length) {
-      view.querySelector("[data-command-tasks]").textContent = "Add students to see your coaching priorities.";
+      view.querySelector("[data-command-tasks]").innerHTML = "";
       view.querySelector("[data-command-management]").textContent = "Open Riders to add students and manage their lists.";
       view.querySelector("[data-command-message-body]").textContent = "Add students before sending a crew message.";
       return;
     }
     const tasksTarget = view.querySelector("[data-command-tasks]"), management = view.querySelector("[data-command-management]");
-    const loadOperations = runPanel("operations", tasksTarget, "Priority tasks and team management", () => getCoachCommandData(rows, { overview: true }), data => {
+    const loadOperations = runPanel("operations", tasksTarget, "Needs you and team management", () => getCoachCommandData(rows, { overview: true }), data => {
       commandData = data;
-      const groupedCalendar = groupCoachCalendarItems(combinedCoachCalendarItems(data), rows);
-      tasksTarget.innerHTML = highPriorityTodoHtml(highPriorityTasks(rows, data, groupedCalendar)); bindControls(tasksTarget);
+      paintNeeds();
       const recent = (data.eventRunPlans || []).filter(run => new Date(run.created_at) >= new Date(weekStartIso()));
       const sections = [
         commandAccordionSection("run-reviews-section", "Run Reviews", "Competition runs ready for your review", coachRunReviewQueueHtml(data.reviewRunPlans, rows)),
@@ -14396,8 +14379,15 @@ async function renderCoachCommand() {
       const count = (data.sheetProposals?.length || 0) + (data.trickRequests?.length || 0);
       management.innerHTML = commandHubAccordion("team-management-hub", "01", "Team Management", "Requests, events and parent updates", `${count} request${count === 1 ? "" : "s"}`, sections);
       bindControls(management); paintMetrics(); paintCrowns();
-    }, () => { management.innerHTML = '<section class="panel compact-panel"><p>Team management could not load. Use Retry in Priority tasks above.</p></section>'; });
+    }, () => { management.innerHTML = '<section class="panel compact-panel"><p>Team management could not load. Use Retry above.</p></section>'; });
     defer(loadOperations, 500);
+    defer(async () => {
+      const details = await window.JKCoachNeeds?.load({ client, roster: rows });
+      if (isCurrent() && details) { needsDetails = details; paintNeeds(); }
+      await loadNeedsRuns();
+    }, 1300);
+    const activityTarget = view.querySelector("[data-command-activity]");
+    defer(runPanel("activity", activityTarget, "Coach activity", () => getCoachLiveActivity(rows), items => { activityTarget.innerHTML = coachLiveActivityHtml(items); }), 900);
     const messageTarget = view.querySelector("[data-command-message-body]");
     // Sending a new message only needs the verified roster. A slow or failed
     // history read must never replace the form or discard its unsent text.
@@ -14426,6 +14416,7 @@ async function renderCoachCommand() {
       const landedHost = view.querySelector("[data-command-other-landed]");
       state.coachOtherLandedQueue = window.JKCrewOtherThingsLanded?.mountCoachQueue?.({ element: landedHost, client, roster: rows, isCurrent, onChanged: result => {
         if (!isCurrent() || result?.kind !== "review") return;
+        if (result.pendingCount === 0) notify(result.status === "approved" ? "Landing approved. You’re all caught up." : "Landing reviewed. You’re all caught up.");
         ["leaderboard", "tricktionary:", "coach-command:", "points-receipt:"].forEach(cacheClear);
         rankingRevision++;
         const pending = [...(state.inFlight?.entries() || [])].filter(([key]) => key.startsWith("leaderboard")).map(([, request]) => request);
@@ -15883,8 +15874,10 @@ async function dismissCoachTask(event) {
     return notify(messageFrom(error), "error");
   }
   cacheClear("coach-command:");
+  if (state.dismissedNeeds?.userId !== state.user.id) state.dismissedNeeds = { userId: state.user.id, keys: [] };
+  state.dismissedNeeds.keys.push(taskKey);
   removeDismissedTaskRow(button);
-  notify("Removed from this week's to do list.");
+  notify("Hidden for this week.");
 }
 
 function removeDismissedTaskRow(button) {
@@ -15901,7 +15894,7 @@ function removeDismissedTaskRow(button) {
   const total = panel.querySelectorAll(".priority-task-row").length;
   if (!total) return panel.remove();
   const meta = panel.querySelector(".panel-meta");
-  if (meta) meta.textContent = `${total} private coach task${total === 1 ? "" : "s"} this week`;
+  if (meta) meta.textContent = `${total} waiting`;
 }
 
 async function saveWeeklyNotificationSettings(event) {
@@ -17445,15 +17438,12 @@ async function renderCrew() {
   const accessById = new Map((accessResult.data || []).map(row => [row.athlete_id, row]));
   // The Riders tab only needs each rider's coach status. Loading the whole Coach HQ
   // data set here (weekly lists, runs, battles…) made this tab wait several seconds.
-  const [statusRows, liveActivity] = roster.length ? await Promise.all([
-    (async () => {
+  const statusRows = roster.length ? await (async () => {
       const coachIds = await getCoachTeamScopeIds();
       const { data, error: statusError } = await client.from("athlete_coach_status").select("*").in("coach_id", coachIds).in("athlete_id", roster.map((athlete) => athlete.id)).order("updated_at", { ascending: false }).order("coach_id");
       if (statusError) console.warn("Rider statuses unavailable", statusError);
       return (data || []).filter((row, index, rows) => rows.findIndex((other) => other.athlete_id === row.athlete_id) === index);
-    })(),
-    getCoachLiveActivity(roster),
-  ]) : [[], []];
+    })() : [];
   const statuses = statusByAthlete(statusRows);
   const linkedIds = new Set(roster.map((athlete) => athlete.id));
   const available = (allAthletes || []).filter((athlete) => !linkedIds.has(athlete.id));
@@ -17485,8 +17475,7 @@ async function renderCrew() {
   }).join("");
   const options = available.map((athlete) => `<option value="${athlete.id}">${escapeHtml(athlete.display_name)}</option>`).join("");
   document.querySelector("#view").innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Coach dashboard</div><h1>Training <span>groups</span></h1><p>Drag students between groups, or click a student to open their profile.</p></div></div>
-    <section class="coach-dashboard-top">${statCard("Total students", roster.length, "", "Assigned to your crew", "compact-stat-card")}${coachLiveActivityHtml(liveActivity)}</section>
+    <div class="page-head"><div><div class="eyebrow">Coach dashboard</div><div class="riders-title"><h1>Training <span>groups</span></h1><b>${roster.length} rider${roster.length === 1 ? "" : "s"}</b></div><p>Drag students between groups, or click a student to open their profile.</p></div></div>
     ${available.length ? `<section class="panel new-riders-panel"><div class="panel-head"><div><div class="panel-title">New riders to add (${available.length})</div><div class="panel-meta">They joined your team with an invite. Add them, then drag them into a group.</div></div></div>
       <div class="new-riders-names">${available.slice(0, 12).map((athlete) => `<span>${escapeHtml(athlete.display_name)}</span>`).join("")}${available.length > 12 ? `<span>+${available.length - 12} more</span>` : ""}</div></section>` : ""}
     <div data-year-goals-team></div>

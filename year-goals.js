@@ -662,7 +662,7 @@
       const total = setUp.length + waiting.length;
       if (!total) { element.innerHTML = ''; return; }
       element.innerHTML = `<section class="panel year-goals-team" aria-label="${YEAR} goals for your riders">
-        <details ${toConfirm ? 'open' : ''}>
+        <details>
           <summary><div><div class="panel-title">${YEAR} goals</div><div class="panel-meta">${setUp.length} of ${total} riders have set theirs${toConfirm ? ` · <b class="year-goal-tag is-pending">${toConfirm} to confirm</b>` : ''} · private to each rider and their coaches</div></div><span class="year-goals-team-toggle" aria-hidden="true"></span></summary>
           ${waiting.length ? `<p class="year-goals-team-missing"><strong>Still to set (${waiting.length}):</strong> ${waiting.map(rider => esc(rider.display_name)).join(', ')}</p>` : '<p class="year-goals-team-missing"><strong>Every rider has set their goals.</strong></p>'}
           <div class="year-goals-team-list">${setUp.sort((a, b) => Number(b.awaiting_confirm || 0) - Number(a.awaiting_confirm || 0)).map(rider => {

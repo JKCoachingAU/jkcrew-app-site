@@ -22,10 +22,10 @@ const extract=name=>{const start=app.search(new RegExp('^(?:async )?function '+n
  let resolveRanking,rejectRanking;const getLeaderboard=()=>new Promise((resolve,reject)=>{resolveRanking=resolve;rejectRanking=reject});
  const getAllParkKings=async()=>[],getSharedUpcomingEventData=async()=>({events:[],attendance:[]});
  const client={from:()=>({select(){return this},eq(){return this},order(){return this},limit(){return Promise.resolve({data:[]})}})};
- const withTimeout=async p=>p,weekStartIso=()=>'',combinedCoachCalendarItems=()=>[],groupCoachCalendarItems=()=>[],highPriorityTasks=()=>[],leaderboardWithBenchmark=rows=>rows;
+ const withTimeout=async p=>p,weekStartIso=()=>'',combinedCoachCalendarItems=()=>[],groupCoachCalendarItems=()=>[],getCoachLiveActivity=async()=>[],coachLiveActivityHtml=()=>'',leaderboardWithBenchmark=rows=>rows;
  const commandLeaderboardPreviewHtml=()=>'<button data-view="board">View Full Leaderboard</button><button data-public-athlete="rider">Rider</button>';
  const navigate=async view=>{state.view=view;document.querySelector('#view').innerHTML='<h1>'+view+'</h1>'};
- const commandAccordionSection=()=>'',coachRunReviewQueueHtml=()=>'',coachListRequestsHtml=()=>'',coachTrickRequestsHtml=()=>'',coachEventRunPlansHtml=()=>'',coachCalendarForm=()=>'',weeklyNotificationControlsHtml=()=>'',commandMetricCard=()=>'',highPriorityTodoHtml=()=>'',coachBroadcastComposerHtml=()=>'',coachSharedEventsSummaryHtml=()=>'',commandParkKingsAccordionHtml=()=>'',commandHubAccordion=()=>'';
+ const commandAccordionSection=()=>'',coachRunReviewQueueHtml=()=>'',coachListRequestsHtml=()=>'',coachTrickRequestsHtml=()=>'',coachEventRunPlansHtml=()=>'',coachCalendarForm=()=>'',weeklyNotificationControlsHtml=()=>'',commandMetricCard=()=>'',coachBroadcastComposerHtml=()=>'',coachSharedEventsSummaryHtml=()=>'',commandParkKingsAccordionHtml=()=>'',commandHubAccordion=()=>'';
  const dismissCoachTask=()=>{},acceptTrickRequest=()=>{},declineTrickRequest=()=>{},setCoachProposalEditMode=()=>{};
  ${[...extract('renderCoachCommand').matchAll(/addEventListener\("[^"]+", (\w+)\)/g)].map(m=>m[1]).filter((n,i,a)=>a.indexOf(n)===i).map(n=>'const '+n+'=()=>{};').join('\n')}
  ${['la28CountdownParts','la28CountdownHtml','mountLa28Countdown'].map(extract).join('\n')}

@@ -77,8 +77,8 @@ const fixture = `
   const readCoachDashboardQueries=async factories=>Promise.all(factories.map(fn=>fn()));
   const client={from(){return{select(){return this},eq(){return this},order(){return this},limit(){return read('messages').then(data=>({data}))}}}};
   const escapeHtml=value=>String(value??''),dateLabel=value=>value,weekStartIso=()=> '2026-11-16';
-  const combinedCoachCalendarItems=()=>[],groupCoachCalendarItems=()=>[],highPriorityTasks=()=>[],leaderboardWithBenchmark=rows=>rows;
-  const highPriorityTodoHtml=()=>'<p data-verified-tasks>Priority tasks loaded</p>';
+  const combinedCoachCalendarItems=()=>[],groupCoachCalendarItems=()=>[],leaderboardWithBenchmark=rows=>rows;
+  window.JKCoachNeeds={collect:()=>[],html:()=>'<p data-verified-tasks>Needs you loaded</p>',load:async()=>({}),loadRuns:async()=>[]};const getCoachLiveActivity=async()=>[],coachLiveActivityHtml=()=>'<p data-verified-activity>Activity loaded</p>';
   const commandAccordionSection=(id,title,meta,body)=>'<details id="'+id+'"><summary>'+title+'</summary>'+body+'</details>';
   const commandHubAccordion=(id,n,title,meta,summary,body)=>'<details id="'+id+'"><summary>'+title+'</summary>'+body+'</details>';
   const coachRunReviewQueueHtml=()=>'',coachListRequestsHtml=()=>'',coachTrickRequestsHtml=()=>'',coachEventRunPlansHtml=()=>'',coachCalendarForm=()=>'',weeklyNotificationControlsHtml=()=>'';

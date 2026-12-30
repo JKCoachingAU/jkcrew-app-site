@@ -205,6 +205,8 @@
       if (!current()) return;
       count.textContent = total === null ? (loading ? 'Loading…' : 'Unavailable') : `${total} pending`;
       count.classList.toggle('is-empty', total === 0);
+      // Coach HQ hides this box while there is nothing to review; errors stay visible.
+      element.dataset.queueState = status.classList.contains('is-error') ? 'error' : total === null ? (loading ? 'loading' : 'error') : total ? 'waiting' : 'empty';
       refreshButton.disabled = loading || !!reviewBusy;
       retryButton.disabled = !!reviewBusy || loading;
       moreButton.hidden = total === null || items.length >= total;

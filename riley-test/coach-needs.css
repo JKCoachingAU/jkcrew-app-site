@@ -1,0 +1,21 @@
+/* Coach HQ: "Needs you" strip, activity feed spot and the empty review box */
+#app .needs-you.panel { padding: 14px; margin-bottom: 14px; }
+.needs-you-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.needs-you-head .panel-meta { margin: 0; }
+#app .needs-you .priority-list { gap: 6px; }
+#app .needs-you .priority-task-row { grid-template-columns: minmax(0, 1fr) 44px; gap: 6px; }
+#app .needs-you .priority-task { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 12px; min-height: 48px; padding: 7px 12px; }
+#app .needs-you .priority-task b { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 12px; font-weight: 400; }
+#app .needs-you .priority-task strong { font: 700 .95rem/1.25 var(--body); }
+#app .needs-you .priority-task small { color: var(--muted); font: 500 .8rem/1.3 var(--body); overflow-wrap: anywhere; }
+#app .needs-you .priority-task i { color: var(--muted); font-style: normal; }
+#app .needs-you .dismiss-task-btn { width: 44px; min-width: 44px; min-height: 44px; border-color: var(--line); background: transparent; color: var(--muted); }
+.needs-you-loading { margin: 0 0 14px; color: var(--muted); font-size: .85rem; }
+[data-command-other-landed]:is([data-queue-state="empty"], [data-queue-state="loading"]) { display: none; }
+[data-command-activity]:not(:empty) { margin-bottom: 14px; }
+
+/* Riders page: the rider count sits beside the title */
+.riders-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.riders-title b { padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font: 800 .72rem var(--mono); white-space: nowrap; }
+/* Riders page: space between the goals box and the groups. */
+[data-year-goals-team] .year-goals-team { margin-bottom: 16px; }
