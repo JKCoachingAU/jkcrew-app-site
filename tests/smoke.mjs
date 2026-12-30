@@ -1115,7 +1115,7 @@ assert(battleMigration.includes("unnest(p_team_two)"), "The database must save e
 assert(functionBody("renderCoachBattleViewer").includes("coach-create-battle"), "Coach battle oversight needs a create-battle action");
 assert(functionBody("renderCoachBattleViewer").includes("coach-create-weekly-challenge"), "Coaches need a weekly challenge builder");
 const coachBattleViewerBody = functionBody("renderCoachBattleViewer");
-assert(coachBattleViewerBody.includes("Battles &amp; Challenges"), "Coach Challenges must identify both training challenges and battles");
+assert(coachBattleViewerBody.includes("Battles &amp; <span>challenges</span>"), "Coach Challenges must identify both training challenges and battles");
 assert(coachBattleViewerBody.includes("coachWeeklyChallengeHtml(challengeSummary)") && coachBattleViewerBody.includes("riders competing"), "Coaches need weekly challenge progress alongside current battle counts");
 assert(coachBattleViewerBody.includes("data-battle-hq-filter"), "Battle HQ must provide live status filters");
 assert(coachBattleViewerBody.includes("battle-hq-search"), "Battle HQ must provide rider search");
@@ -1641,7 +1641,7 @@ assert(recordedCoachReview.includes("Remove recording"), "A coach must be able t
 const coachReviewRender = functionBody("renderVideoReviews");
 assert(coachReviewRender.includes("coachReviewWorkspaceHtml(activeRequest)"), "Every selected rider submission must use the full review studio");
 assert(!coachReviewRender.includes("isRileyCoachVideoCanary"), "The full coach review studio must not be gated to a test rider");
-assert(coachReviewRender.includes("coachReviewQueueItemHtml"), "Coach reviews must provide a selectable rider inbox");
+assert(coachReviewRender.includes("clipsByMonthHtml(filtered") && functionBody("clipsByMonthHtml").includes("coachReviewQueueItemHtml"), "Coach reviews must provide a selectable rider inbox");
 assert(coachReviewRender.includes('class="video-review-hero"'), "Video Reviews must use the focused Review Cockpit header");
 assert(coachReviewRender.includes("videoReviewFilterHtml(roster)"), "Queue filters must stay with the incoming clip list");
 assert(coachReviewRender.includes("renderSerial !== state.videoReviewRenderSerial"), "Slow coach review reads must not overwrite a newer screen");

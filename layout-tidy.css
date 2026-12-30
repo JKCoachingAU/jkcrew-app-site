@@ -47,3 +47,163 @@ html[data-theme="light"] .app-shell:not(.rider-shell) { --rider-gold: #86610a; -
 #app #view .clip-month > summary::after { content: "▾"; margin-left: auto; color: var(--muted); }
 #app #view .clip-month:not([open]) > summary::after { content: "▸"; }
 html[data-theme="light"] #app #view .clip-month > summary b { color: #935200; }
+
+/* ---- One page-title style everywhere ---- */
+#app #view :is(.page-head, .command-page-hero, .session-page-head, .video-review-hero, .coach-challenges-header, .st-header, .shred-zone-header, .tt-header, .pf-header, .uci-schedule-heading, .uci-tracker-heading) h1 {
+  max-width: 100%; margin: 4px 0 8px; padding: 0 .1em .04em 0; overflow: visible; color: var(--text);
+  font: italic 900 clamp(2.5rem, 5vw, 3.9rem)/.98 var(--display); letter-spacing: -.012em; text-transform: uppercase; overflow-wrap: break-word;
+}
+#app #view :is(.page-head, .command-page-hero, .session-page-head, .video-review-hero, .coach-challenges-header, .st-header, .shred-zone-header, .tt-header, .pf-header, .uci-schedule-heading, .uci-tracker-heading) h1 span {
+  background: none; -webkit-background-clip: border-box; background-clip: border-box; color: var(--aqua); -webkit-text-fill-color: currentColor; text-shadow: none;
+}
+#app #view :is(.page-head, .uci-schedule-heading, .uci-tracker-heading, .shred-zone-header, .tt-header, .st-header) p { max-width: 74ch; }
+@media (max-width: 560px) { #app #view :is(.page-head, .command-page-hero, .session-page-head, .video-review-hero, .coach-challenges-header, .st-header, .shred-zone-header, .tt-header, .pf-header, .uci-schedule-heading, .uci-tracker-heading) h1 { font-size: 2.6rem; } }
+/* The review page opened inside a box with its own small title. Now it matches the rest. */
+#app #view .video-review-hero { padding: 0; border: 0; background: none; box-shadow: none; }
+
+/* ---- One main colour: the JKC cyan ---- */
+#app .shred-zone-page, #app .trick-tracker-page { --shred-aqua: var(--aqua); }
+#app .uci-tracker { --ut-accent: var(--aqua); }
+html:not([data-theme="light"]) #app .session-tracker .st-button.st-primary { background: #12dff1; border-color: transparent; color: #031012; }
+html:not([data-theme="light"]) #app :is(.uci-tracker-button, .uci-schedule-button).is-primary { background: #12dff1; color: #031012; }
+
+/* ---- Side menu on laptop: riders and parents get compact buttons, not stretched ones ---- */
+.sidebar .nav-list { align-content: start; }
+
+/* ---- Cards that sit side by side line up at the top ---- */
+#app #view :is(.profile-grid, .parent-home-grid, .parent-more-grid, .parent-coaching-grid, .two-col, .parent-card-grid) > .panel { margin-top: 0; }
+#app #view .year-goals-coach { margin-bottom: 12px; }
+#app #view[data-view="student"] .other-landed-panel { margin-bottom: 8px; padding: 10px 16px; }
+
+/* ---- Coach Tools and More: icon on top, so words never break in half ---- */
+@media (min-width: 701px) {
+  #app #view .coach-hub-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  #app #view .coach-hub-card { grid-template-columns: 44px minmax(0, 1fr); align-content: start; align-items: center; gap: 12px 14px; min-height: 0; padding: 18px 16px; }
+  #app #view .coach-hub-card > span { width: 44px; height: 44px; font-size: 1.05rem; }
+  #app #view .coach-hub-card > div { display: contents; }
+  #app #view .coach-hub-card strong { grid-column: 2; margin: 0; font-size: 1.22rem; line-height: 1.05; overflow-wrap: normal; hyphens: none; }
+  #app #view .coach-hub-card small { grid-column: 1 / -1; font-size: .86rem; line-height: 1.4; overflow-wrap: normal; }
+}
+
+/* ---- Profile & settings: no giant empty box ---- */
+#app #view .profile-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#app #view .profile-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 16px; padding: 16px 18px; margin: 0; }
+#app #view .profile-card .profile-avatar { grid-row: 1 / 3; width: 64px; height: 64px; margin: 0; font-size: 1.4rem; }
+#app #view .profile-card h2 { align-self: end; margin: 0; font-size: 1.7rem; line-height: 1; }
+#app #view .profile-card .status-chip { grid-row: 1 / 3; grid-column: 3; }
+#app #view .profile-card .subcopy { grid-column: 2; align-self: start; margin: 0 !important; font-size: .88rem; overflow-wrap: anywhere; }
+#app #view .avatar-settings { display: flex; flex-wrap: wrap; gap: 8px; }
+#app #view .avatar-settings > button { margin: 0; }
+#app #view .push-options { margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; }
+#app #view .push-options > summary { display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: 0 14px; font-weight: 700; cursor: pointer; list-style: none; }
+#app #view .push-options > summary::-webkit-details-marker { display: none; }
+#app #view .push-options > summary::after { content: "▾"; color: var(--muted); }
+#app #view .push-options[open] > summary::after { transform: rotate(180deg); }
+#app #view .push-options .push-preference-list { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin: 0; padding: 0 12px 12px; }
+#app #view .quiet-hours-settings > div { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+#app #view .quiet-hours-settings input[type="time"], #app #view .year-goals-ratings-row input { border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--text); color-scheme: dark; font: 600 .95rem var(--body); }
+#app #view .quiet-hours-settings input[type="time"] { min-height: 38px; padding: 4px 10px; }
+html[data-theme="light"] #app #view :is(.quiet-hours-settings input[type="time"], .year-goals-ratings-row input) { color-scheme: light; }
+@media (min-width: 760px) {
+  #app #view #profile-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+  #app #view #profile-form > .field { margin: 0; }
+  #app #view #profile-form > :is(.ghost-mode-card, .two-col-form, button) { grid-column: 1 / -1; margin: 0; }
+  #app #view #password-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: 12px 14px; }
+  #app #view #password-form > * { margin: 0; }
+  #app #view #password-form > :not(.field, button) { grid-column: 1 / -1; }
+}
+
+/* ---- Rider profile (coach view): compact sections ---- */
+#app #view .panel-accordion-summary { min-height: 0; padding: 12px 16px; }
+#app #view .student-profile-accordion { margin-bottom: 8px; padding: 0; }
+#app #view .student-profile-accordion > .panel-accordion-body { padding: 4px 16px 16px; }
+#app #view .student-profile-head .actions { flex-wrap: nowrap; }
+@media (max-width: 760px) { #app #view .student-profile-head .actions { width: 100%; } #app #view .student-profile-head .actions > * { flex: 1 1 0; min-width: 0; padding-inline: 6px; } }
+@media (min-width: 1000px) {
+  #app #view.student-profile-page { display: block; }
+}
+
+/* ---- Coach point control ---- */
+@media (min-width: 900px) {
+  #app #view .score-adjust-form { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 84px minmax(0, 1.5fr) 190px; }
+  #app #view .point-recalc-form { grid-template-columns: minmax(0, 1fr) auto; margin-top: 12px; }
+  #app #view .score-adjust-form button { white-space: nowrap; }
+}
+@media (min-width: 561px) and (max-width: 899px) {
+  #app #view .score-adjust-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #app #view .score-adjust-form > button { grid-column: 1 / -1; }
+}
+#app #view .point-recalc-form { margin-top: 12px; }
+
+/* ---- Parents page ---- */
+#app #view .parent-link-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 12px; }
+#app #view .parent-link-form > .field { margin: 0; }
+#app #view .parent-link-form > .field:has(.rider-tick-list) { grid-column: 1 / -1; grid-row: 2; }
+#app #view .parent-link-form > button { grid-column: 1 / -1; }
+#app #view .rider-tick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; max-height: 236px; padding: 8px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
+#app #view .rider-tick-list label { display: flex; align-items: center; gap: 9px; min-height: 40px; margin: 0; padding: 4px 10px; border-radius: 9px; background: rgba(127,127,127,.09); color: var(--text); font: 600 .9rem var(--body); letter-spacing: 0; text-transform: none; cursor: pointer; }
+#app #view .rider-tick-list label:has(input:checked) { background: color-mix(in srgb, var(--aqua) 18%, transparent); }
+#app #view .rider-tick-list input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--aqua); }
+#app #view .parent-groups-grid .group-column { min-height: 0; padding: 14px 12px; }
+#app #view .parent-groups-grid .list-row { display: block; padding: 6px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+#app #view .parent-groups-grid .list-row .student-chip { width: 100%; min-height: 40px; padding: 0; border: 0; background: none; }
+#app #view .parent-groups-grid .list-row small { display: block; margin-left: 46px; }
+@media (max-width: 560px) { #app #view .parent-link-form { grid-template-columns: minmax(0, 1fr); } #app #view .parent-link-form > .field:has(.rider-tick-list) { grid-row: auto; } }
+#app #view .parent-admin-card { min-width: 0; }
+#app #view .parent-card-top { min-width: 0; flex-wrap: wrap; }
+#app #view .parent-card-top .person { min-width: 0; }
+#app #view .parent-card-top .person-name { min-width: 0; }
+#app #view .parent-card-top .person-name small { overflow-wrap: anywhere; white-space: normal; }
+#app #view .parent-contact-actions { flex-wrap: wrap; }
+#app #view .inline-remove { min-width: 30px; min-height: 30px; }
+
+/* ---- Teams ---- */
+#app #view .owner-coach-account { padding: 14px 16px; }
+
+/* ---- Sheet scheduler: riders in columns when there is room ---- */
+@media (min-width: 760px) {
+  #app #view .planner-summary-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
+  #app #view .planner-summary-list > * { margin: 0; }
+  #app #view .planner-hero { grid-template-columns: minmax(0, 1.5fr) minmax(200px, 1fr); }
+  #app #view .planner-hero .planner-status-pill { grid-column: 1 / -1; justify-self: start; }
+}
+
+/* ---- Trick library: the count box is small, the trick name gets the room ---- */
+#app #view .extra-trick-form { grid-template-columns: minmax(0, 1fr) 84px 52px; }
+
+/* ---- Challenges ---- */
+#app #view .coach-challenges-page { gap: 20px; }
+
+/* ---- Public rider profile: words fit their card ---- */
+#app #view[data-view="publicProfile"] .stat-value { font-size: clamp(1.5rem, 2.6vw, 2.1rem); line-height: 1.05; overflow-wrap: anywhere; }
+
+/* ---- Rider home: the message close button has its own space ---- */
+.coach-message-banner-list article { padding-right: 46px; }
+.coach-message-dismiss { top: 50%; right: 0; transform: translateY(-50%); }
+
+/* ---- Parent accounts ---- */
+@media (min-width: 781px) { #app .parent-child-switcher { position: static; margin: 0 0 18px; } }
+#app #view .parent-week-summary { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+@media (max-width: 1240px) { #app #view .parent-week-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+
+/* ---- Tidy-ups found on the second pass ---- */
+#app .coach-shell #view[data-view="battleViewer"] .coach-challenges-page .coach-challenges-header h1 { font: italic 900 clamp(2.5rem, 5vw, 3.9rem)/.98 var(--display); letter-spacing: -.012em; text-transform: uppercase; }
+#app .coach-shell #view[data-view="battleViewer"] .coach-challenges-page .coach-challenges-header h1 span { color: var(--rider-aqua); }
+html:not([data-theme="light"]) #app .session-tracker .st-button.is-primary { background: #12dff1; border-color: transparent; color: #031012; }
+#app #view .profile-grid { margin-block: 12px; }
+#app #view .profile-grid > .panel { margin-bottom: 0; }
+#app #view .panel-accordion-summary > .accordion-caret { margin: 0; min-height: 36px; padding-block: 6px; }
+#app #view .panel-accordion-summary { align-items: center; }
+#app #view :is(.command-upcoming-events-panel, .shared-events-panel) h2 { font-family: var(--display); font-weight: 900; }
+@media (max-width: 1500px) { #app #view .command-upcoming-events-panel .contest-event-grid, #app #view .command-upcoming-events-panel .contest-event-list { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Light mode for coach accounts: readable words on light boxes ---- */
+html[data-theme="light"] .coach-shell {
+  --bg: #f4f1e9; --surface: #fbf9f3; --surface-2: #f2eee6; --surface-3: #e9e3d9; --line: rgba(36,50,55,.15); --muted: #5d676d; --text: #101619;
+  --aqua: #00776e; --aqua-soft: rgba(0,119,110,.1); --coach-aqua: #00776e; background: #f4f1e9;
+}
+html[data-theme="light"] .coach-shell .main-wrap { background: none; }
+html[data-theme="light"] #app #view .push-settings-card { background: #fff; }
+html[data-theme="light"] #app .coach-shell #view :is(.command-accordion, .command-metric-card) { background: #fffdf8; }
+html[data-theme="light"] #app .coach-shell #view .command-metric-card :is(strong, b) { color: #101619; }

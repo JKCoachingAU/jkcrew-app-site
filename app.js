@@ -68,7 +68,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.251";
+const RELEASE_VERSION = "2.14.252";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -13054,7 +13054,7 @@ async function renderCoachBattleViewer() {
   // Read expansion choices after loading, so clicks made while refreshing survive.
   const savedView = captureCoachBattleViewState(view);
   view.innerHTML = `<div class="coach-challenges-page">
-    <header class="coach-challenges-header"><div><div class="eyebrow">Coach overview</div><h1>Battles &amp; Challenges</h1><p>Weekly training targets, live matchups and past results.</p></div><button class="secondary-btn battle-hq-refresh" type="button" id="refresh-coach-battles" aria-label="Refresh battles and challenges">↻</button></header>
+    <header class="coach-challenges-header"><div><div class="eyebrow">Coach overview</div><h1>Battles &amp; <span>challenges</span></h1><p>Weekly training targets, live matchups and past results.</p></div><button class="secondary-btn battle-hq-refresh" type="button" id="refresh-coach-battles" aria-label="Refresh battles and challenges">↻</button></header>
     <section class="coach-weekly-panel" aria-labelledby="coach-weekly-heading">
       <div class="coach-section-heading"><div><h2 id="coach-weekly-heading">Weekly challenges</h2><p>A shared target. A little extra motivation.</p></div><button class="secondary-btn" type="button" id="coach-create-weekly-challenge">＋ New challenge</button></div>
       ${coachWeeklyChallengeHtml(challengeSummary)}
@@ -17357,11 +17357,12 @@ async function renderPlanner() {
     showCompletedHighlights: true,
   });
   const draftAction = planIsScheduled ? "" : `<button class="secondary-btn wide" type="submit" data-plan-save-status="draft_next_week">Save Draft</button>`;
+  const weekLabel = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${targetWeekStart}T00:00:00Z`));
   document.querySelector("#view").innerHTML = `
     <div class="page-head"><div><div class="eyebrow">Sheet Scheduler</div><h1>Next week <span>sheets</span></h1><p>Prepare private weekly trick lists now. They go live automatically on Sunday.</p></div></div>
     <section class="panel planner-hero">
       <div class="planner-hero-copy">
-        <div class="panel-title">Plan for week starting ${escapeHtml(targetWeekStart)}</div>
+        <div class="panel-title">Plan for week starting ${escapeHtml(weekLabel)}</div>
         <p>Choose a rider, start from their current active list, then schedule the edited version for next week.</p>
       </div>
       <div class="field planner-athlete-picker"><label for="planner-athlete-select">Student</label><select id="planner-athlete-select">${studentOptions}</select></div>
@@ -17377,7 +17378,7 @@ async function renderPlanner() {
       <form id="planner-form">${editor}<div class="planner-save-actions">${draftAction}<button class="primary-btn wide" type="submit" data-plan-save-status="scheduled_next_week">${planIsScheduled ? "Update Scheduled Plan" : "Schedule for Next Week"}</button></div></form>
     </section>
     <section class="panel planner-summary-panel">
-      <div class="panel-head"><div><div class="panel-title">Scheduled plans</div><div class="panel-meta">Week starting ${escapeHtml(targetWeekStart)}</div></div></div>
+      <div class="panel-head"><div><div class="panel-title">Scheduled plans</div><div class="panel-meta">Week starting ${escapeHtml(weekLabel)}</div></div></div>
       <div class="planner-summary-list">${plannerSummaryHtml(roster, plannedRows || [], targetWeekStart)}</div>
     </section>`;
 
@@ -17873,7 +17874,6 @@ async function renderParents() {
     return map;
   }, new Map());
   const parentOptions = parents.map((parent) => `<option value="${parent.id}">${escapeHtml(parent.display_name)}${parent.email ? ` · ${escapeHtml(parent.email)}` : ""}</option>`).join("");
-  const athleteOptions = roster.map((athlete) => `<option value="${athlete.id}">${escapeHtml(athlete.display_name)} · ${escapeHtml(groupLabelList(athlete.groupNames || [athlete.groupName]))}</option>`).join("");
   const grouped = coachGroups.map(([groupId, label]) => {
     const athletes = roster.filter((athlete) => (athlete.groupNames || [athlete.groupName]).includes(groupId));
     const rows = athletes.length ? athletes.map((athlete) => {
@@ -17915,7 +17915,7 @@ async function renderParents() {
       ${statCard("Parent links", links.length, "", "Parent to rider connections")}
     </section>
     <section class="panel"><div class="panel-head"><div><div class="panel-title">Link parent to rider</div><div class="panel-meta">Supports multiple children per parent and multiple parents per rider</div></div></div>
-      ${parents.length && roster.length ? `<form id="parent-admin-link-form" class="trick-form parent-link-form"><div class="field"><label for="admin-parent-id">Parent account</label><select id="admin-parent-id" name="parentId" required>${parentOptions}</select></div><div class="field"><label for="admin-athlete-ids">Rider/s</label><select id="admin-athlete-ids" name="athleteIds" multiple size="${Math.min(Math.max(roster.length, 3), 7)}" required>${athleteOptions}</select><small>Hold Command on Mac to choose more than one rider.</small></div><div class="field"><label for="admin-relationship">Relationship</label><input id="admin-relationship" name="relationship" placeholder="Mum, Dad, guardian..."></div><button class="primary-btn" type="submit">Link account</button></form>` : `<div class="empty compact-empty">Create at least one parent account and one rider first.</div>`}
+      ${parents.length && roster.length ? `<form id="parent-admin-link-form" class="trick-form parent-link-form"><div class="field"><label for="admin-parent-id">Parent account</label><select id="admin-parent-id" name="parentId" required>${parentOptions}</select></div><div class="field"><label>Riders (tick one or more)</label><div class="rider-tick-list" id="admin-athlete-ids" role="group" aria-label="Riders to link">${roster.map((athlete) => `<label><input type="checkbox" name="athleteIds" value="${athlete.id}"> ${escapeHtml(athlete.display_name)}</label>`).join("")}</div></div><div class="field"><label for="admin-relationship">Relationship</label><input id="admin-relationship" name="relationship" placeholder="Mum, Dad, guardian..."></div><button class="primary-btn" type="submit">Link account</button></form>` : `<div class="empty compact-empty">Create at least one parent account and one rider first.</div>`}
     </section>
     <section class="panel parent-accounts-panel">
       <details class="parent-account-accordion">
@@ -17923,7 +17923,7 @@ async function renderParents() {
         <div class="parent-admin-list">${parentRows}</div>
       </details>
     </section>
-    <section class="panel"><div class="panel-head"><div><div class="panel-title">Parents by training group</div><div class="panel-meta">Quick scan by Monday, Tuesday, Wednesday and online groups</div></div></div><div class="groups-grid">${grouped}</div></section>`;
+    ${closedPanelAccordion("Parents by training group", "Who has a parent linked, group by group", `<div class="groups-grid parent-groups-grid">${grouped}</div>`)}`;
   document.querySelector("#parent-admin-link-form")?.addEventListener("submit", linkParentFromAdmin);
   document.querySelectorAll("[data-unlink-parent-global]").forEach((button) => button.addEventListener("click", unlinkParentFromAdmin));
   document.querySelectorAll("[data-copy-parent-contact]").forEach((button) => button.addEventListener("click", copyParentContact));
@@ -22004,17 +22004,17 @@ function videoReviewCardHtml(request) {
   </article>`;
 }
 
-// Everything beyond the "Needs reply" queue is browsed by the month each clip was uploaded, newest first.
-function clipsByMonthHtml(requests = []) {
+// Clips are browsed by the month they were uploaded, newest first. "Needs reply" starts with the longest wait.
+function clipsByMonthHtml(requests = [], oldestFirst = false) {
   const months = new Map();
-  [...requests].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).forEach((request) => {
+  [...requests].sort((a, b) => (new Date(b.created_at) - new Date(a.created_at)) * (oldestFirst ? -1 : 1)).forEach((request) => {
     const uploaded = new Date(request.created_at);
     const label = Number.isNaN(uploaded.getTime()) ? "Date unknown" : new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric", timeZone: teamTimeZone() }).format(uploaded);
     months.set(label, [...(months.get(label) || []), request]);
   });
   return [...months].map(([label, clips]) => {
     const waiting = clips.filter((clip) => !["replied", "reviewed"].includes(clip.status || "new")).length;
-    return `<details class="clip-month" open><summary><strong>${escapeHtml(label)}</strong><span>${clips.length} clip${clips.length === 1 ? "" : "s"}${waiting ? ` · <b>${waiting} need${waiting === 1 ? "s" : ""} a reply</b>` : ""}</span></summary><div class="coach-review-queue-list">${clips.map(coachReviewQueueItemHtml).join("")}</div></details>`;
+    return `<details class="clip-month" open><summary><strong>${escapeHtml(label)}</strong><span>${clips.length} clip${clips.length === 1 ? "" : "s"}${waiting && !oldestFirst ? ` · <b>${waiting} need${waiting === 1 ? "s" : ""} a reply</b>` : ""}</span></summary><div class="coach-review-queue-list">${clips.map(coachReviewQueueItemHtml).join("")}</div></details>`;
   }).join("");
 }
 
@@ -22056,7 +22056,7 @@ async function renderVideoReviews() {
       </div>
     </header>
     <section class="coach-review-console ${activeRequest ? "has-active" : "list-only"}">
-      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>${state.videoReviewStatus === "new" ? "Waiting on you" : "Clips"}</span><strong>Tap a clip to review</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}${filtered.length && state.videoReviewStatus !== "new" ? clipsByMonthHtml(filtered) : `<div class="coach-review-queue-list">${filtered.length ? filtered.map(coachReviewQueueItemHtml).join("") : `<div class="empty compact-empty">${state.videoReviewStatus === "new" ? "All caught up. Nothing is waiting on a reply." : "No videos match those filters."}</div>`}</div>`}</aside>
+      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>${state.videoReviewStatus === "new" ? "Waiting on you" : "Clips"}</span><strong>Tap a clip to review</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}${filtered.length ? clipsByMonthHtml(filtered, state.videoReviewStatus === "new") : `<div class="coach-review-queue-list"><div class="empty compact-empty">${state.videoReviewStatus === "new" ? "All caught up. Nothing is waiting on a reply." : "No videos match those filters."}</div></div>`}</aside>
       <div class="coach-review-active">${activeReviewHtml}</div>
     </section>`;
   // Thumbnails only while browsing the list: once a clip is open, the connection is for that clip.
@@ -22514,7 +22514,7 @@ function pushNotificationSettingsHtml(pushState) {
         </div>
         <button class="${pushState.enabled ? "secondary-btn" : "primary-btn"}" type="button" id="toggle-push-notifications" ${pushState.supported ? "" : "disabled"}>${escapeHtml(actionLabel)}</button>
       </div>
-      <div class="push-preference-list">
+      <details class="push-options"><summary>Choose what you get notified about</summary><div class="push-preference-list">
         <label><input type="checkbox" id="notification-sound-toggle" ${notificationSoundEnabled() ? "checked" : ""}> Play the JKCREW sound for in-app notification pop-ups</label>
         <label><input type="checkbox" data-push-preference="battle_updates" ${preference.battle_updates ? "checked" : ""}> Battle requests, starts and results</label>
         <label><input type="checkbox" data-push-preference="challenge_updates" ${preference.challenge_updates ? "checked" : ""}> Weekly challenge updates</label>
@@ -22534,7 +22534,7 @@ function pushNotificationSettingsHtml(pushState) {
           <label><input type="checkbox" data-push-preference="coach_rank_updates" ${preference.coach_rank_updates ? "checked" : ""}> Riders overtake each other on my team leaderboard</label>
         ` : ""}
         ${role === "parent" ? `<label><input type="checkbox" data-push-preference="parent_weekly_summary" ${preference.parent_weekly_summary ? "checked" : ""}> End-of-week points and completion summary</label><label><input type="checkbox" data-push-preference="coach_messages" ${preference.coach_messages ? "checked" : ""}> Messages from my child's coach</label>` : ""}
-      </div>
+      </div></details>
       <div class="quiet-hours-settings"><label><input type="checkbox" data-push-preference="quiet_hours_enabled" ${preference.quiet_hours_enabled ? "checked" : ""}> Quiet hours for background push</label><div><label>From <input type="time" id="quiet-hours-start" value="${escapeHtml(String(preference.quiet_hours_start || "20:00").slice(0, 5))}"></label><label>Until <input type="time" id="quiet-hours-end" value="${escapeHtml(String(preference.quiet_hours_end || "08:00").slice(0, 5))}"></label></div></div>
       <button class="secondary-btn compact-btn notification-test-button" type="button" id="send-test-notification">Send a test notification</button>
       <p>Notifications are set up separately on each device. In-app sounds play after you interact with JKCREW. Your device controls background alert sounds and vibration through its notification, mute and Focus settings. On iPhone or iPad, add JK Coaching to your Home Screen first.</p>
