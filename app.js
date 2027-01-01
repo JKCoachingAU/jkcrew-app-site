@@ -69,7 +69,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.259";
+const RELEASE_VERSION = "2.14.260";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -22770,11 +22770,11 @@ function openSettingsRows() {
 }
 
 function settingsRow(id, title, meta, body) {
-  return `<details class="settings-row" data-settings-row="${id}" ${openSettingsRows().has(id) ? "open" : ""}><summary><span><strong>${title}</strong><small data-settings-meta>${escapeHtml(meta)}</small></span><i class="settings-chevron" aria-hidden="true">⌄</i></summary><div class="settings-row-body">${body}</div></details>`;
+  return `<details class="settings-row" data-settings-row="${id}" ${openSettingsRows().has(id) ? "open" : ""}><summary><span><strong>${title}</strong><small data-settings-meta>${escapeHtml(meta)}</small></span><i class="settings-chevron" aria-hidden="true"></i></summary><div class="settings-row-body">${body}</div></details>`;
 }
 
 function settingsLink(attribute, title, meta) {
-  return `<button class="settings-row settings-plain" type="button" ${attribute}><span><strong>${title}</strong><small>${meta}</small></span><i class="settings-chevron is-link" aria-hidden="true">⌄</i></button>`;
+  return `<button class="settings-row settings-plain" type="button" ${attribute}><span><strong>${title}</strong><small>${meta}</small></span><i class="settings-chevron is-link" aria-hidden="true"></i></button>`;
 }
 
 // "Face ID login on" on the closed row, without opening it.
@@ -22899,7 +22899,7 @@ async function renderProfile() {
         ${athlete ? settingsRow("uci", "UCI world ranking", state.profile.uci_id ? "Linked" : "Link your UCI profile", uciProfileLinkHtml(state.profile)) : ""}
         ${coachPbSection ? settingsRow("pb", "Fix a Daily PB", "Correct a time logged by accident", coachPbSection) : ""}
         ${trainingHistorySection ? settingsRow("history", "Training history", "Your rider’s previous sheets", trainingHistorySection) : ""}
-        ${athlete ? settingsLink('id="open-tricktionary-from-profile"', "My Tricktionary", "Every trick you’ve landed") + settingsLink('id="open-contests-from-profile"', "Contest runs", "Plan your runs in Contests") : settingsLink("data-open-bike-garage", "Bike garage", "Build your dream bike")}
+        ${athlete ? settingsLink('id="open-tricktionary-from-profile"', "My Tricktionary", "Every trick you’ve landed") + settingsLink('id="open-contests-from-profile"', "Contest runs", "Plan your runs in Contests") : coach ? "" : settingsLink("data-open-bike-garage", "Bike garage", "Build your dream bike")}
       </section>
     </div>
     <button class="danger-btn settings-sign-out" type="button" id="sign-out">Sign out</button>`;
