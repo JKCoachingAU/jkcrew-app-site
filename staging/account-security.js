@@ -35,9 +35,9 @@
   // { on: the account needs Face ID, used: this sign-in used it }
   async function faceLogin(options, action = 'status') {
     const { data, error } = await timed(options.client.rpc('coach_passkey_login', { p_action: action }), 'Login check', options);
-    if (error && action === 'status' && /PGRST202|42883/.test(error.code || '')) return { on: false, used: false };
+    if (error && action === 'status' && /PGRST202|42883/.test(error.code || '')) return { on: false, used: false, missing: true };
     if (error) throw error;
-    return data || { on: false, used: false };
+    return data || { on: false, used: false, missing: true };
   }
 
   async function signInWithFace(options) {
@@ -270,7 +270,7 @@
       return;
     }
     if (!alive()) return;
-    if (face.on || (!factor && faceSupported(options))) { renderFaceSettings(options, face); return; }
+    if (face.on || (!factor && !face.missing && faceSupported(options))) { renderFaceSettings(options, face); return; }
     element.innerHTML = `<h3>Two-step login <span class="two-step-state${factor ? ' is-on' : ''}">${factor ? 'On' : 'Off'}</span></h3><p>${factor ? 'You’ll be asked for a code from your authenticator app when you sign in.' : 'Protects your riders’ information if someone gets your password. You’ll need an authenticator app on your phone.'}</p><button class="${factor ? 'secondary-btn' : 'primary-btn'} wide" type="button">${factor ? 'Turn off two-step login' : 'Set up two-step login'}</button><p class="two-step-message" role="status" aria-live="polite"></p>`;
     const button = element.querySelector('button'), message = element.querySelector('.two-step-message');
     button.addEventListener('click', async () => {
@@ -299,7 +299,10 @@
     let current;
     try { current = await status(options); } catch { return false; }
     if (current !== 'none' || !isCurrent() || document.querySelector('dialog[open], #whats-new-modal')) return false;
-    const face = faceSupported(options), name = inText(faceName());
+    let offered = false;
+    try { offered = !(await faceLogin(options)).missing; } catch { return false; }
+    if (!isCurrent() || document.querySelector('dialog[open], #whats-new-modal')) return false;
+    const face = offered && faceSupported(options), name = inText(faceName());
     const element = dialog(`<h2>Protect your riders</h2><p>${face ? `Sign in with ${name}, so a stolen password isn’t enough to open your team. It’s two taps.` : 'Turn on two-step login so a stolen password isn’t enough to open your team. It takes about two minutes and you’ll need your phone.'}</p><button class="primary-btn wide" type="button" data-start>Set it up</button><button class="auth-text-btn" type="button" data-later>Later</button><p class="two-step-message" role="status" aria-live="polite"></p>`);
     const rest = () => { try { localStorage.setItem(laterKey(userId), String(Date.now())); } catch { /* private mode */ } };
     element.addEventListener('cancel', rest);
