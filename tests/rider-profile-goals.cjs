@@ -97,7 +97,7 @@ ${actualCode}
       eq(await page.locator('.goals-panel').count(),1,'Athlete Profile has one Goals section');
       eq(await page.locator('.goals-panel').evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('.settings-columns')) & Node.DOCUMENT_POSITION_FOLLOWING)),true,'Goals precede account settings');
       await page.locator('.goals-panel summary').click();
-      await page.locator('#profile-name').fill('Unsaved profile name');await page.locator('#profile-phone').fill('0412345678');
+      await page.locator('[data-settings-row="details"]').evaluate(el=>{el.open=true;});await page.locator('#profile-name').fill('Unsaved profile name');await page.locator('#profile-phone').fill('0412345678');
       await page.locator('#goal-form input').fill('Land a tailwhip');await page.locator('#goal-form button').click();await waitSaved(page,'Goal added.');
       const addedId=await page.evaluate(()=>state.profile.goals.find(goal=>goal.title==='Land a tailwhip').id);
       ok(Boolean(addedId),'Added goal has persisted identity');
@@ -127,7 +127,7 @@ ${actualCode}
     }
     {
       const {page,context,errors}=await fresh();await page.locator('.goals-panel summary').click();
-      await page.locator('#profile-name').fill('Keep profile draft');await page.locator('#goal-form input').fill('Retry this goal');
+      await page.locator('[data-settings-row="details"]').evaluate(el=>{el.open=true;});await page.locator('#profile-name').fill('Keep profile draft');await page.locator('#goal-form input').fill('Retry this goal');
       await page.evaluate(()=>{qaFail=true;});await page.locator('#goal-form button').click();await waitSaved(page,'Synthetic save failure');
       eq(await page.locator('#goal-form input').inputValue(),'Retry this goal','Failed add preserves entered goal');
       eq(await page.locator('#profile-name').inputValue(),'Keep profile draft','Failed add preserves profile draft');
