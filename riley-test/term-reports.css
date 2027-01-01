@@ -1,0 +1,65 @@
+#app #view .reports-note { margin: 0 0 12px; color: var(--muted); font: 500 14px/1.5 var(--body); }
+#app #view [data-term-reports] { display: grid; gap: 14px; }
+#app #view [data-term-reports] .panel { margin: 0; padding: 18px; }
+#app #view [data-term-reports] h2 { margin: 0 0 10px; color: var(--text); font: 600 18px/1.3 var(--body); letter-spacing: 0; text-transform: none; }
+#app #view [data-term-reports] h2 span { margin-left: 4px; color: var(--muted); font-weight: 500; }
+#app #view .reports-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 28px; align-items: start; }
+#app #view .reports-term label, #app #view .reports-dates label { display: grid; gap: 6px; color: var(--muted); font: 600 14px/1.4 var(--body); letter-spacing: 0; text-transform: none; }
+#app #view .reports-term select { width: 100%; min-height: 48px; margin-top: 6px; font: 600 18px/1.2 var(--body); }
+#app #view .reports-term p { margin: 10px 0 0; color: var(--muted); font: 500 14px/1.5 var(--body); }
+#app #view .reports-export { display: grid; align-content: start; gap: 4px; }
+#app #view .reports-export button { min-height: 48px; }
+#app #view .reports-dates { grid-column: 1 / -1; }
+#app #view .reports-dates summary { min-height: 44px; display: flex; align-items: center; width: fit-content; color: var(--text); font: 600 14px/1.4 var(--body); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+#app #view .reports-dates form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding-top: 6px; }
+#app #view .reports-dates input { min-height: 46px; }
+#app #view .reports-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 48px; align-items: center; gap: 16px; width: 100%; min-height: 64px; padding: 8px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
+#app #view .reports-row > span:first-child { display: grid; gap: 2px; min-width: 0; }
+#app #view .reports-row strong { font: 600 16px/1.35 var(--body); overflow-wrap: anywhere; }
+#app #view .reports-row small { color: var(--muted); font: 500 14px/1.4 var(--body); }
+#app #view .reports-row em { color: var(--muted); font: 600 14px/1.4 var(--body); text-align: right; }
+#app #view .reports-bars { display: flex; align-items: end; gap: 3px; height: 30px; }
+#app #view .reports-bars i { flex: 1; min-width: 0; border-radius: 2px; background: var(--line); }
+#app #view .reports-bars i.on, #app #view .reports-weeks i.on { background: var(--aqua); }
+#app #view details.reports-list > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+#app #view details.reports-list > summary h2 { margin: 0; }
+#app #view .reports-back { justify-self: start; min-height: 44px; }
+#app #view .reports-rider dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 4px 0 18px; }
+#app #view .reports-rider dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 4px; }
+#app #view .reports-rider dt { color: var(--muted); font: 500 14px/1.35 var(--body); letter-spacing: 0; text-transform: none; }
+#app #view .reports-rider dd { margin: 0; color: var(--text); font: 800 34px/1 var(--display); }
+#app #view .reports-weeks { display: flex; align-items: end; gap: 6px; margin-bottom: 14px; }
+#app #view .reports-weeks div { display: grid; flex: 1; min-width: 0; justify-items: center; gap: 4px; }
+#app #view .reports-weeks b { color: var(--text); font: 600 13px/1 var(--body); }
+#app #view .reports-weeks i { width: 100%; border-radius: 3px 3px 0 0; background: var(--line); }
+#app #view .reports-weeks small { color: var(--muted); font: 500 12px/1.2 var(--body); text-align: center; }
+#app #view .reports-form { display: grid; gap: 16px; }
+#app #view .reports-form > h2, #app #view .reports-form > .reports-note { margin: 0; }
+#app #view .reports-form fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; min-width: 0; margin: 0; padding: 0; border: 0; }
+#app #view .reports-form legend { padding: 0 0 8px; }
+#app #view .reports-form fieldset .reports-note { grid-column: 1 / -1; margin-bottom: 6px; }
+#app #view .reports-form legend, #app #view .reports-field > span { color: var(--text); font: 600 16px/1.4 var(--body); letter-spacing: 0; text-transform: none; }
+#app #view .reports-rating { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; border-top: 1px solid var(--line); color: var(--text); font: 500 15px/1.35 var(--body); letter-spacing: 0; text-transform: none; }
+#app #view .reports-rating select { flex: none; width: 84px; min-height: 44px; font: 600 16px/1.2 var(--body); }
+#app #view .reports-field { display: grid; gap: 4px; }
+#app #view .reports-field small { color: var(--muted); font: 500 14px/1.45 var(--body); }
+#app #view .reports-field :is(input, textarea) { width: 100%; min-height: 46px; font: 500 16px/1.5 var(--body); }
+#app #view .reports-field textarea { resize: vertical; }
+#app #view .reports-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+#app #view .reports-actions button { min-height: 48px; }
+#app #view [data-term-reports] :is(select, input, textarea) { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background-color: var(--surface); color: var(--text); }
+#app #view [data-term-reports] select { padding-right: 34px; appearance: none; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+#app #view [data-term-reports] select option { color: #111; background: #fff; }
+#app #view [data-term-reports] :is(select, input, textarea, button, summary):focus-visible { outline: 2px solid var(--aqua); outline-offset: 2px; }
+#app #view details.reports-list > summary::after { content: ""; width: 8px; height: 8px; margin: -4px 4px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+#app #view details.reports-list[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+@media (max-width: 700px) {
+  #app #view .reports-top { grid-template-columns: minmax(0, 1fr); }
+  #app #view .reports-row { grid-template-columns: minmax(0, 1fr) 72px; gap: 12px; }
+  #app #view .reports-row em { display: none; }
+  #app #view .reports-rider dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #app #view .reports-form fieldset { grid-template-columns: minmax(0, 1fr); }
+  #app #view .reports-weeks { gap: 3px; }
+  #app #view .reports-weeks small { font-size: 11px; max-width: 24px; }
+  #app #view .reports-actions button, #app #view .reports-export button { width: 100%; }
+}

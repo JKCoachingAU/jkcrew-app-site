@@ -69,7 +69,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.262";
+const RELEASE_VERSION = "2.14.263";
 // Turned on once the database part (rider_usage_and_devices) is live.
 const RIDER_USAGE_READY = true;
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
@@ -581,7 +581,7 @@ const coachNav = [
 const coachNavGroups = [
   { id: "command", label: "Command", icon: "◇", links: [["command", "Dashboard"]] },
   { id: "sessionViewer", label: "Session", icon: "●", links: [["sessionViewer", "Session Viewer"]] },
-  { id: "crew", label: "Riders", icon: "✦", links: [["crew", "Students"], ["student", "Rider Profiles"], ...(RIDER_USAGE_READY ? [["riderUsage", "Rider Usage"]] : []), ["teams", "Teams"]] },
+  { id: "crew", label: "Riders", icon: "✦", links: [["crew", "Students"], ["student", "Rider Profiles"], ...(RIDER_USAGE_READY ? [["riderUsage", "Rider Usage"]] : []), ["termReports", "Reports"], ["teams", "Teams"]] },
   { id: "videoReviews", label: "Reviews", icon: "▣", links: [["videoReviews", "Video Reviews"]] },
   { id: "battleViewer", label: "Challenges", icon: "⚡", links: [["battleViewer", "Battles & Challenges"]] },
   { id: "coachTools", label: "Coach Tools", icon: "▤", links: [["coachTools", "Tools Hub"], ["sessionTracker", "Session Tracker"], ["planner", "Sheet Scheduler"], ["tricktionary", "Tricktionary"], ["contests", "Events & Runs"], ["uciTracker", "Road to LA28"], ["uciSchedule", "UCI 2027 Schedule"], ["pastEvents", "Past Events"]] },
@@ -601,7 +601,7 @@ function coachPrimaryView(view = "") {
   if (view === "sessionViewer") return "sessionViewer";
   if (view === "battleViewer") return "battleViewer";
   if (view === "videoReviews") return "videoReviews";
-  if (["crew", "student", "studentPreview", "parentPreview", "recovery", "teams", "riderUsage"].includes(view)) return "crew";
+  if (["crew", "student", "studentPreview", "parentPreview", "recovery", "teams", "riderUsage", "termReports"].includes(view)) return "crew";
   if (["coachTools", "sessionTracker", "planner", "tricktionary", "contests", "uciSchedule", "uciTracker", "pastEvents"].includes(view)) return "coachTools";
   if (["more", "bikeGarage", "shredZone", "jkcYard", "trickTracker", "parkFinder", "adminRecords", "parents", "board", "profile", "publicProfile"].includes(view)) return "more";
   return "command";
@@ -3524,6 +3524,7 @@ async function navigate(view, options = {}) {
     battleViewer: renderCoachBattleViewer,
     teams: renderTeams,
     riderUsage: renderRiderUsage,
+    termReports: renderTermReports,
     coachTools: renderCoachTools,
     sessionTracker: renderSessionTracker,
     uciSchedule: renderUciSchedule,
@@ -13969,6 +13970,7 @@ async function renderCoachMore() {
       ${coachHubCard("shredZone", "Shred Zone", "Garage, Yard, tricks and Park Finder", "↯")}
       ${coachHubCard("adminRecords", "Admin & Records", "Attendance, payments, injuries and rider records", "▦")}
       ${state.profile?.is_platform_owner ? coachHubCard("teams", "Teams", "Coach teams and approvals", "♢") : ""}
+      ${coachHubCard("termReports", "Term reports", "Filled in from the app, ready to export", "▤")}
       ${RIDER_USAGE_READY ? coachHubCard("riderUsage", "Rider usage", "Who used the app each week", "◔") : ""}
       ${coachHubCard("parents", "Parents", "Linked parent viewer accounts", "P")}
       ${coachHubCard("board", "Board", "Full weekly and all-time leaderboard", "#")}
@@ -22841,6 +22843,18 @@ async function coachBackupRows(kind) {
   }
   records.sort((a, b) => String(b.attendance_sessions?.session_date || "").localeCompare(String(a.attendance_sessions?.session_date || "")));
   return [["Date", "Rider", "Attendance", "Venue", "Group"], ...records.map((row) => [row.attendance_sessions?.session_date || "", names.get(row.athlete_id) || "Past rider", row.status || "", row.attendance_sessions?.venue || "", row.attendance_sessions?.group_name ? coachGroupLabel(row.attendance_sessions.group_name) : ""])];
+}
+
+async function renderTermReports() {
+  if (!isCoachRole(state.profile?.role)) return navigate("home");
+  const userId = state.user.id;
+  document.querySelector("#view").innerHTML = `<div class="page-head"><div><div class="eyebrow">Your riders</div><h1>Term <span>reports</span></h1><p>Each rider’s report fills in through the term. Add your words, then export.</p></div></div><div data-term-reports></div>`;
+  if (!window.JKCTermReports) throw new Error("Reports could not load. Please retry.");
+  await window.JKCTermReports.mount({
+    element: document.querySelector("[data-term-reports]"), client, notify, version: RELEASE_VERSION,
+    signature: () => state.profile?.is_platform_owner ? "Josh Khoury, Head Coach" : `${state.profile?.display_name || "Your coach"}, Coach`,
+    isCurrent: () => state.view === "termReports" && state.user?.id === userId,
+  });
 }
 
 async function renderRiderUsage() {
