@@ -67,7 +67,7 @@ begin
     union all select c.author_id,(c.created_at at time zone tz)::date,'chat',1 from public.crew_posts c join riders r on r.id=c.author_id where c.post_type='chat' and c.metadata->>'event_type' is null and c.created_at>=from_at and c.created_at<to_at
   ), per as (
     select r.id,r.display_name,r.last_app_opened_at,r.away,
-      (select jsonb_agg(coalesce((select case when bool_or(e.kind in ('open','seen','clip','chat')) then 2 else 1 end from ev e where e.id=r.id and e.day=d::date),0) order by d)
+      (select jsonb_agg((select case when count(*)=0 then 0 when bool_or(e.kind in ('open','seen','clip','chat')) then 2 else 1 end from ev e where e.id=r.id and e.day=d::date) order by d)
         from generate_series(wk::timestamp,(wk+6)::timestamp,interval '1 day') d) as days,
       (select coalesce(sum(e.n),0) from ev e where e.id=r.id and e.kind='open' and e.day>=wk) as visits,
       (select count(distinct e.day) from ev e where e.id=r.id and e.day>=wk) as active_days,
