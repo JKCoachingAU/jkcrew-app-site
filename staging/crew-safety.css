@@ -1,0 +1,28 @@
+.safety-dialog { width: min(calc(100% - 32px), 440px); max-height: calc(100dvh - 32px); overflow: auto; margin: auto; padding: 24px; border: 1px solid var(--line); border-radius: 18px; color: var(--text); background: var(--surface); }
+.safety-dialog::backdrop { background: rgba(0, 0, 0, .7); }
+.safety-dialog h2 { margin: 0 0 10px; color: var(--text); font: 700 24px/1.2 var(--body); letter-spacing: -.02em; text-transform: none; }
+.safety-dialog p { margin: 0 0 14px; color: var(--muted); font: 500 14px/1.6 var(--body); }
+.safety-dialog p strong { color: var(--text); }
+.safety-reasons { display: grid; gap: 8px; margin: 0 0 14px; }
+.safety-reasons button { justify-content: flex-start; text-align: left; }
+.safety-or { margin: 0 0 12px; color: var(--muted); font: 500 14px/1 var(--body); text-align: center; }
+.safety-dialog .safety-note { margin: 14px 0 0; }
+.safety-dialog .safety-message, .safety-message { margin: 10px 0; color: var(--text); font: 500 14px/1.5 var(--body); }
+.safety-message:empty { display: none; }
+.safety-dialog .auth-text-btn, .safety-delete { display: block; min-height: 44px; margin: 8px auto 0; }
+.safety-delete { color: var(--muted); }
+.safety-queue { display: grid; gap: 10px; margin: 0 0 16px; padding: 14px; border: 1px solid #ff6b81; border-radius: 14px; }
+.safety-queue h3 { margin: 0; color: var(--text); font: 700 16px/1.3 var(--body); text-transform: none; letter-spacing: 0; }
+.safety-queue h3 span { color: #ff6b81; }
+.safety-queue article { padding-top: 10px; border-top: 1px solid var(--line); }
+.safety-quote { margin: 0 0 6px; color: var(--text); font: 600 15px/1.5 var(--body); overflow-wrap: anywhere; }
+.safety-meta { margin: 0 0 10px; color: var(--muted); font: 500 14px/1.5 var(--body); }
+.safety-meta strong { color: var(--text); }
+.safety-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.safety-actions button { min-height: 44px; }
+.safety-blocks h3 { margin: 0 0 8px; color: var(--text); font: 700 16px/1.3 var(--body); text-transform: none; letter-spacing: 0; }
+.safety-blocks ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.safety-blocks li { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text); font: 500 15px/1.4 var(--body); }
+.safety-blocks li button { min-height: 44px; }
+.safety-footer { margin-top: 24px; text-align: center; }
+.safety-dialog a { color: var(--text); overflow-wrap: anywhere; }

@@ -69,7 +69,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.254";
+const RELEASE_VERSION = "2.14.255";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -305,6 +305,7 @@ function guardRiderFeatureInteraction(event) {
   const target = event.target?.closest?.('button, a, input, select, textarea, summary, [role="button"], form');
   if (!target || !document.querySelector("#view")) return;
   if (target.matches('[data-view="home"], #sign-out, [data-rider-access-logout], [data-rider-access-retry]')) return;
+  if (target.closest('[data-account-scope]')) return;
   if (riderRecoveryActive() && (target.closest('[data-recovery-scope], #app-update-notice') || target.matches('#retry-current-view, #install-app'))) return;
   if (event.type === "keydown" && !["Enter", " "].includes(event.key)) return;
   event.preventDefault();
@@ -329,7 +330,8 @@ async function renderRiderRecoveryHome() {
   state.recoveryMount?.destroy();
   state.recoveryMount = null;
   const host = document.querySelector("#view");
-  host.innerHTML = '<div data-year-goals-home></div><div data-ride-streak-home></div><section id="rider-recovery-home" data-recovery-scope aria-label="Your recovery"></section>';
+  host.innerHTML = '<div data-year-goals-home></div><div data-ride-streak-home></div><section id="rider-recovery-home" data-recovery-scope aria-label="Your recovery"></section><div data-account-scope class="safety-footer">' + privacyLinkHtml() + '<div data-safety-account></div></div>';
+  void window.JKCCrewSafety?.mountAccount(accountSafetyOptions(host.querySelector("[data-safety-account]")));
   window.JKCRideStreak?.mountRider({ element: host.querySelector("[data-ride-streak-home]"), client, userId, isCurrent });
   const element = host.querySelector("#rider-recovery-home");
   element.dataset.recoveryEpisode = state.riderAccess?.recovery_episode_id || "";
@@ -381,7 +383,8 @@ async function renderRestrictedRiderHome() {
     <div class="eyebrow">Feature access</div><h2 id="rider-access-title">${riderFeaturesDisabled() ? "Dashboard access only" : "Check your connection"}</h2>
     <p role="status">${escapeHtml(message)}</p>
     <div class="rider-access-actions"><button class="secondary-btn" type="button" data-rider-access-retry>Check access again</button><button class="secondary-btn" type="button" data-rider-access-logout>Sign out</button></div>
-  </section>`;
+  </section><div data-account-scope class="safety-footer">${privacyLinkHtml()}<div data-safety-account></div></div>`;
+  void window.JKCCrewSafety?.mountAccount(accountSafetyOptions(document.querySelector("[data-safety-account]")));
   document.querySelector("[data-rider-access-retry]").addEventListener("click", async () => {
     const allowed = await refreshRiderFeatureAccess({ force: true, enforce: false });
     if (allowed) await navigate("home", { accessChecked: true });
@@ -4676,7 +4679,7 @@ function isVisibleCrewChatPost(post = {}) {
 
 async function getBoardChat() {
   const { data: posts, error } = await client.from("crew_posts")
-    .select("*, profiles:author_id(display_name, avatar)")
+    .select("*, profiles:author_id(display_name, avatar, role)")
     .in("post_type", ["chat", "announcement"])
     .or(crewChatEventFilter())
     .order("created_at", { ascending: false })
@@ -10627,10 +10630,11 @@ async function renderBoard() {
   const version = state.boardRenderVersion = (state.boardRenderVersion || 0) + 1;
   const viewerId = state.user?.id;
   const setupVersion = state.sessionSetupVersion;
-  const [rawLeaderboard, boardChat, openReports] = await Promise.all([getLeaderboard(), getBoardChat(), getOpenCrewReports()]);
+  const [rawLeaderboard, boardChat, openReports, blockedNames] = await Promise.all([getLeaderboard(), getBoardChat(), getOpenCrewReports(), getChatBlockedNames()]);
   if (state.view !== "board" || state.user?.id !== viewerId || state.sessionSetupVersion !== setupVersion || state.boardRenderVersion !== version) return;
   const mentionableUsers = boardMentionableUsers(rawLeaderboard);
   state.boardMentionableCache = mentionableUsers;
+  state.chatBlockedNames = blockedNames;
   const canPost = canPostBoardChat();
   localStorage.setItem(CHAT_LAST_SEEN_KEY, new Date().toISOString());
   updateBoardChatNavBadge(0);
@@ -10645,7 +10649,7 @@ async function renderBoard() {
         <span class="jkc-chat-live"><i aria-hidden="true"></i>${boardChat.length} messages</span>
       </div>
       <div class="jkc-chat-callout"><span>⚡</span><div><strong>CREW ENERGY</strong><small>Share progress, back your mates and keep it positive.</small></div></div>
-      ${isCoachRole(state.profile?.role) && openReports.length ? `<div class="board-report-queue"><strong>COACH REVIEW · ${openReports.length}</strong>${openReports.map((report) => `<span>Message reported for review <button type="button" data-dismiss-board-report="${report.id}">Mark reviewed</button></span>`).join("")}</div>` : ""}
+      ${window.JKCCrewSafety?.reportsHtml(openReports) || ""}
       <div class="board-chat-list">${boardChat.length ? boardChat.sort((a, b) => Number(Boolean(b.metadata?.pinned)) - Number(Boolean(a.metadata?.pinned))).map(boardChatMessageHtml).join("") : `<div class="jkc-chat-empty"><strong>NEW WEEK. NEW LINES.</strong><span>What are you working on this week?</span><button type="button" data-chat-starter="This week I’m working on…">Start the crew chat</button></div>`}</div>
       ${canPost ? boardChatComposerHtml(mentionableUsers) : `<div class="empty compact-empty">Crew chat is read-only for parent accounts.</div>`}
     </section>`;
@@ -10660,7 +10664,7 @@ async function renderBoard() {
   document.querySelectorAll("[data-board-pin]").forEach((button) => button.addEventListener("click", toggleBoardPin));
   document.querySelectorAll("[data-board-report]").forEach((button) => button.addEventListener("click", reportBoardPost));
   document.querySelectorAll("[data-board-delete]").forEach((button) => button.addEventListener("click", deleteBoardPost));
-  document.querySelectorAll("[data-dismiss-board-report]").forEach((button) => button.addEventListener("click", dismissBoardReport));
+  document.querySelectorAll("[data-report-done], [data-report-remove]").forEach((button) => button.addEventListener("click", () => handleBoardReport(button, boardChat)));
   document.querySelector("[data-chat-starter]")?.addEventListener("click", (event) => {
     const textarea = document.querySelector("#board-message");
     if (textarea) { textarea.value = event.currentTarget.dataset.chatStarter || ""; textarea.focus(); }
@@ -10670,9 +10674,17 @@ async function renderBoard() {
 
 async function getOpenCrewReports() {
   if (!isCoachRole(state.profile?.role)) return [];
-  const { data, error } = await client.from("crew_post_reports").select("id,post_id,reason,created_at").eq("status", "open").order("created_at", { ascending: false }).limit(20);
-  if (error) throw error;
+  const { data, error } = await client.rpc("get_chat_reports");
+  // A problem here must not take the whole board down.
+  if (error) { console.warn("Reported messages could not load", messageFrom(error)); return []; }
   return data || [];
+}
+
+async function getChatBlockedNames() {
+  if (isCoachRole(state.profile?.role)) return [];
+  const { data, error } = await client.rpc("get_my_chat_blocks");
+  if (error) console.warn("Hidden riders could not load", messageFrom(error));
+  return (data || []).map((person) => person.name);
 }
 
 async function submitScoreAdjustment(event) {
@@ -10783,13 +10795,13 @@ function boardChatMessageHtml(post) {
     return `<span class="reaction-wrap"><button class="reaction-btn ${active ? "active" : ""}" type="button" data-board-reaction="${emoji}" data-post-id="${post.id}" aria-label="React ${emoji}">${emoji}${reactions.length ? `<span>${reactions.length}</span>` : ""}</button>${reactions.length ? `<span class="reaction-popover" role="tooltip">${people}</span>` : ""}</span>`;
   }).join("");
   const bodyHtml = post.body ? `<p>${formatBoardMessageBody(post.body, metadata.mentions || [])}</p>` : "";
-  const replyHtml = metadata.reply_to ? `<div class="board-reply-preview"><strong>${escapeHtml(metadata.reply_to.author || "Crew member")}</strong><span>${escapeHtml(metadata.reply_to.body || "Message")}</span></div>` : "";
+  const replyHtml = metadata.reply_to && !(state.chatBlockedNames || []).includes(metadata.reply_to.author) ? `<div class="board-reply-preview"><strong>${escapeHtml(metadata.reply_to.author || "Crew member")}</strong><span>${escapeHtml(metadata.reply_to.body || "Message")}</span></div>` : "";
   const tagHtml = metadata.tag ? `<span class="board-chat-tag">${escapeHtml(metadata.tag)}</span>` : "";
   const mediaHtml = metadata.media_url ? `<video class="board-chat-clip" controls playsinline preload="metadata" src="${escapeHtml(metadata.media_url)}"></video>` : "";
   const pinHtml = metadata.pinned ? `<div class="board-pinned-label">⚡ PINNED BY COACH</div>` : "";
   return `<article class="board-chat-message">
     ${avatarHtml({ display_name: authorName, avatar: authorAvatar })}
-    <div class="board-chat-bubble ${coachPost ? "is-coach" : ""} ${metadata.pinned ? "is-pinned" : ""}">${pinHtml}<div class="chat-line-meta"><strong class="${coachPost ? "board-chat-author is-coach" : ""}">${escapeHtml(authorName)}${coachPost ? " · COACH" : ""}</strong><small>${dateLabel(post.created_at)}</small></div>${replyHtml}${bodyHtml}${tagHtml}${mediaHtml}<div class="reaction-row">${reactionHtml}<button class="reaction-btn" type="button" data-board-reply="${post.id}" data-reply-author="${escapeHtml(authorName)}" data-reply-body="${escapeHtml(String(post.body || "Riding clip").slice(0, 80))}">Reply</button>${isCoachRole(state.profile?.role) ? `<button class="reaction-btn" type="button" data-board-pin="${post.id}" data-pinned="${metadata.pinned ? "true" : "false"}">${metadata.pinned ? "Unpin" : "Pin"}</button>` : ""}<button class="reaction-btn" type="button" data-board-report="${post.id}">Report</button>${canManage ? `<button class="reaction-btn board-delete-btn" type="button" data-board-delete="${post.id}" data-media-path="${escapeHtml(metadata.media_path || "")}">Delete</button>` : ""}</div></div>
+    <div class="board-chat-bubble ${coachPost ? "is-coach" : ""} ${metadata.pinned ? "is-pinned" : ""}">${pinHtml}<div class="chat-line-meta"><strong class="${coachPost ? "board-chat-author is-coach" : ""}">${escapeHtml(authorName)}${coachPost ? " · COACH" : ""}</strong><small>${dateLabel(post.created_at)}</small></div>${replyHtml}${bodyHtml}${tagHtml}${mediaHtml}<div class="reaction-row">${reactionHtml}<button class="reaction-btn" type="button" data-board-reply="${post.id}" data-reply-author="${escapeHtml(authorName)}" data-reply-body="${escapeHtml(String(post.body || "Riding clip").slice(0, 80))}">Reply</button>${isCoachRole(state.profile?.role) ? `<button class="reaction-btn" type="button" data-board-pin="${post.id}" data-pinned="${metadata.pinned ? "true" : "false"}">${metadata.pinned ? "Unpin" : "Pin"}</button>` : ""}${post.author_id !== state.user?.id && !isCoachRole(state.profile?.role) ? `<button class="reaction-btn" type="button" data-board-report="${post.id}" data-author-id="${escapeHtml(post.author_id || "")}" data-author-name="${escapeHtml(authorName)}" data-can-block="${(author.role ? author.role !== "athlete" : coachPost) ? "false" : "true"}">Report</button>` : ""}${canManage ? `<button class="reaction-btn board-delete-btn" type="button" data-board-delete="${post.id}" data-media-path="${escapeHtml(metadata.media_path || "")}">Delete</button>` : ""}</div></div>
   </article>`;
 }
 
@@ -10955,22 +10967,39 @@ async function toggleBoardPin(event) {
   await renderBoard();
 }
 
-async function reportBoardPost(event) {
-  const postId = event.currentTarget.dataset.boardReport;
-  event.currentTarget.disabled = true;
-  const { error } = await client.from("crew_post_reports").upsert({ post_id: postId, reporter_id: state.user.id, reason: "Needs coach review", status: "open" }, { onConflict: "post_id,reporter_id" });
-  if (error) { event.currentTarget.disabled = false; return notify(messageFrom(error), "error"); }
-  event.currentTarget.textContent = "Reported";
-  notify(("Sent privately to " + coachName() + " for review."));
+function reportBoardPost(event) {
+  const { boardReport: id, authorId, authorName, canBlock } = event.currentTarget.dataset;
+  window.JKCCrewSafety?.openReport({
+    client, notify, coachName: coachName(),
+    post: { id, authorId, authorName, canBlock: canBlock === "true" },
+    onChanged: () => state.view === "board" ? renderBoard() : undefined,
+  });
 }
 
-async function dismissBoardReport(event) {
-  const button = event.currentTarget;
+async function handleBoardReport(button, boardChat = []) {
+  const { reportDone, reportRemove, postId } = button.dataset;
+  if (reportRemove) {
+    if (!await jkcConfirm("It will be removed from JKCREW chat for everyone.", { title: "Remove this message?", confirmLabel: "Remove", danger: true })) return;
+    button.disabled = true;
+    const { error } = await client.from("crew_posts").delete().eq("id", postId);
+    if (error) { button.disabled = false; return notify(messageFrom(error), "error"); }
+    const mediaPath = boardChat.find((post) => post.id === postId)?.metadata?.media_path;
+    if (mediaPath) await client.storage.from(CHAT_MEDIA_BUCKET).remove([mediaPath]);
+  }
   button.disabled = true;
-  const { error } = await client.from("crew_post_reports").update({ status: "reviewed" }).eq("id", button.dataset.dismissBoardReport);
+  const { error } = await client.rpc("review_chat_report", { p_report: reportRemove || reportDone });
   if (error) { button.disabled = false; return notify(messageFrom(error), "error"); }
-  notify("Report marked as reviewed.");
+  notify(reportRemove ? "Message removed." : "Report closed.");
   await renderBoard();
+}
+
+function accountSafetyOptions(element) {
+  const userId = state.user?.id;
+  return {
+    element, client, notify, role: state.profile?.role, owner: Boolean(state.profile?.is_platform_owner),
+    isCurrent: () => state.user?.id === userId,
+    onDeleted: () => { clearLocalAuthSession(); window.location.reload(); },
+  };
 }
 
 async function deleteBoardPost(event) {
@@ -22814,9 +22843,11 @@ async function renderProfile() {
           <button class="secondary-btn wide" type="submit">Change password</button>
         </form>
         ${isCoachRole(state.profile?.role) ? `<div class="settings-divider"></div><div class="two-step-settings" data-two-step-settings><h3>Two-step login</h3><p role="status">Checking…</p></div>` : ""}
+        <div class="safety-blocks" data-safety-blocks hidden></div>
         <div class="settings-divider"></div>
         <button class="danger-btn wide" type="button" id="sign-out">Sign out</button>
         ${privacyLinkHtml()}
+        <div data-safety-account></div>
       </section>
     </div>
     ${state.profile.role === "athlete" ? uciProfileLinkHtml(state.profile) : ""}
@@ -22848,6 +22879,8 @@ async function renderProfile() {
   document.querySelector("#coach-daily-pb-form")?.addEventListener("submit", saveCoachDailyPb);
   document.querySelector("#clear-daily-pb")?.addEventListener("click", clearCoachDailyPb);
   document.querySelector("#sign-out").addEventListener("click", signOutCurrentDevice);
+  void window.JKCCrewSafety?.mountAccount(accountSafetyOptions(document.querySelector("[data-safety-account]")));
+  if (!isCoachRole(state.profile?.role)) void window.JKCCrewSafety?.mountBlocks(accountSafetyOptions(document.querySelector("[data-safety-blocks]")));
   void window.JKCAccountSecurity?.mountSettings({ ...accountSecurityOptions(), element: document.querySelector("[data-two-step-settings]") });
 }
 
