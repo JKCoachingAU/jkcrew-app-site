@@ -215,3 +215,14 @@ html[data-theme="light"] #app .coach-shell #view .command-metric-card :is(strong
   /* The date gives its room to the leader's name. */
   #app .topbar .topbar-meta { display: none; }
 }
+
+/* Coach point control: a closed bar on the crew board. */
+#app #view .score-adjust-panel { padding: 0; }
+#app #view .score-adjust-panel > summary { min-height: 60px; }
+#app #view .score-adjust-panel > .panel-accordion-body { padding: 4px 16px 16px; }
+#app #view .point-control-chevron { flex: none; color: var(--text); font: 700 24px/1 var(--body); transition: transform .15s; }
+#app #view .score-adjust-panel[open] .point-control-chevron { transform: rotate(180deg); }
+@media (max-width: 780px) {
+  #app #view[data-view="board"] .page-head { position: relative; }
+  #app #view[data-view="board"] .page-head > .actions { position: absolute; top: 0; right: 0; width: auto; margin: 0; }
+}

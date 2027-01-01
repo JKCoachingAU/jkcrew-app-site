@@ -69,7 +69,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.257";
+const RELEASE_VERSION = "2.14.258";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -3415,6 +3415,7 @@ async function navigate(view, options = {}) {
   if (liveRun && view !== "contests" && !await leaveLiveRun()) return;
   if (state.user?.id !== viewerId || state.sessionSetupVersion !== setupVersion) return;
   if (view !== previousView) dismissDailyFinishForNavigation();
+  if (view === "board" && previousView !== "board") state.pointControlOpen = false;
   if (view === "crew" && !["crew", "student", "recovery"].includes(previousView)) { state.openCoachGroups = null; state.openRiderDrawer = null; }
   if (view === previousView && view === "videoReviews" && (state.videoReviewRecording || state.videoReviewRecordingStarting)) return;
   if (previousView === "videoReviews" && view !== "videoReviews") {
@@ -9623,8 +9624,9 @@ function scoreAdjustmentPanel(rows = []) {
     .map((row) => `<option value="${row.athlete_id}">${escapeHtml(row.display_name)} · ${Number(row.weekly_points || 0)} pts</option>`)
     .join("");
   if (!options) return "";
-  return `<section class="panel score-adjust-panel">
-    <div class="panel-head"><div><div class="panel-title">Coach point control</div><div class="panel-meta">Add points or deduct points for behaviour, cheating, or coach corrections.</div></div></div>
+  return `<details class="panel panel-accordion score-adjust-panel" data-point-control ${state.pointControlOpen ? "open" : ""}>
+    <summary class="panel-accordion-summary"><div><div class="panel-title">Coach point control</div><div class="panel-meta">Add, deduct or recalculate points</div></div><span class="point-control-chevron" aria-hidden="true">⌄</span></summary>
+    <div class="panel-accordion-body">
     <form id="score-adjust-form" class="score-adjust-form">
       <div class="field"><label for="adjust-athlete">Rider</label><select id="adjust-athlete" name="athleteId" required>${options}</select></div>
       <div class="field"><label for="adjust-action">Action</label><select id="adjust-action" name="action"><option value="add">Add points</option><option value="deduct">Deduct points</option></select></div>
@@ -9636,7 +9638,8 @@ function scoreAdjustmentPanel(rows = []) {
       <div class="field"><label for="recalc-athlete">Recalculate rider totals</label><select id="recalc-athlete" name="athleteId" required>${options}</select></div>
       <button class="secondary-btn" type="submit">Recalculate from point history</button>
     </form>
-  </section>`;
+    </div>
+  </details>`;
 }
 
 function canRefreshRiderSession(userId = state.user?.id, navigationToken = state.loadingOverlayToken) {
@@ -10605,6 +10608,8 @@ async function renderBoard() {
   document.querySelectorAll("[data-public-athlete]").forEach((button) => button.addEventListener("click", openPublicAthleteProfile));
   bindBoardRankings(rawLeaderboard);
   document.querySelector("#score-adjust-form")?.addEventListener("submit", submitScoreAdjustment);
+  // Closed on every visit; a new chat message arriving mid-visit must not shut it.
+  document.querySelector("[data-point-control]")?.addEventListener("toggle", (event) => { state.pointControlOpen = event.currentTarget.open; });
   document.querySelector("#point-recalc-form")?.addEventListener("submit", submitPointRecalculation);
   document.querySelector("#board-chat-form")?.addEventListener("submit", submitBoardChat);
   document.querySelectorAll("[data-board-reaction]").forEach((button) => button.addEventListener("click", toggleBoardReaction));
