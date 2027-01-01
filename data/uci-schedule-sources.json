@@ -186,17 +186,17 @@
       "country": "France",
       "countryCode": "FRA",
       "discipline": "Park",
-      "classification": "Unconfirmed",
+      "classification": "UCI class TBC",
       "classificationStatus": "unconfirmed",
-      "status": "provisional",
-      "dateStatus": "provisional",
+      "status": "confirmed",
+      "dateStatus": "confirmed",
       "eligibilityStatus": "pending",
       "eligibleNationalities": [
         "GER",
         "AUS"
       ],
       "categories": [],
-      "eligibilityNote": "Festival window is published. A 2027 UCI World Cup class, rider categories and entry requirements are not yet confirmed.",
+      "eligibilityNote": "Dates confirmed by FISE. A 2027 UCI World Cup class, rider categories and entry requirements are not yet confirmed.",
       "registration": {
         "status": "pending",
         "url": "https://www.montpellier-tourisme.fr/decouvrir/festive/les-evenements-incontournables-a-montpellier/fise/",
