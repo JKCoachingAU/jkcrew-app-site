@@ -1,4 +1,4 @@
--- On the test copy (staging) only so far. Not applied to JKCREW or Team GB.
+-- On the test copy (staging) first; then JKCREW. Not on Team GB.
 -- Face ID / Touch ID (passkey) login for coaches.
 -- Supabase marks a passkey sign-in as aal1 with amr "passkey", so the lock is ours:
 -- once a coach turns it on, only a passkey session opens team data.
