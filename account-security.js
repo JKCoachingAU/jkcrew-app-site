@@ -224,7 +224,7 @@
 
   function renderFaceSettings(options, face) {
     const { element, client, isCurrent = () => true, notify = () => {} } = options;
-    const alive = () => element.isConnected && isCurrent(), full = faceName(), name = inText(full);
+    const alive = () => element.isConnected && isCurrent(), full = faceName().replace('Your device', 'Device'), name = inText(faceName());
     element.innerHTML = `<h3>${full} login <span class="two-step-state${face.on ? ' is-on' : ''}">${face.on ? 'On' : 'Off'}</span></h3><p>${face.on ? 'Only your face, fingerprint or device lock can open your team. Your password isn’t enough by itself.' : 'Protects your riders’ information if someone gets your password. No codes and no extra app.'}</p>${face.on ? '<button class="secondary-btn wide" type="button" data-add>Add this device</button><button class="auth-text-btn" type="button" data-off>Turn off</button>' : `<button class="primary-btn wide" type="button" data-on>Set up ${name}</button><button class="auth-text-btn" type="button" data-codes>Use an authenticator app instead</button>`}<p class="two-step-message" role="status" aria-live="polite"></p>`;
     const message = element.querySelector('.two-step-message');
     const on = (selector, action) => element.querySelector(selector)?.addEventListener('click', async event => {

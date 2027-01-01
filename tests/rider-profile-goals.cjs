@@ -13,7 +13,7 @@ function extract(name) {
 }
 const escapeCode = source.match(/^const escapeHtml = [\s\S]*?;$/m)?.[0];
 assert(escapeCode, 'Actual HTML escaping exists');
-const actualCode = escapeCode + '\n' + ['riderAccordionSection', 'goalsSection', 'normalizedGoals', 'setButtonBusy', 'saveGoals', 'bindGoalActions', 'renderProfile'].map(extract).join('\n');
+const actualCode = escapeCode + '\n' + ['riderAccordionSection', 'goalsSection', 'normalizedGoals', 'setButtonBusy', 'saveGoals', 'bindGoalActions', 'openSettingsRows', 'settingsRow', 'settingsLink', 'showLoginStatusOnRow', 'saveOwnTheme', 'renderProfile'].map(extract).join('\n');
 const profileSelect = source.match(/^const PROFILE_SELECT = .*;$/m)?.[0];
 assert(profileSelect, 'Actual profile projection exists');
 const fixture = `
@@ -95,7 +95,7 @@ ${actualCode}
     for (const width of [390,320]) {
       const {page,context,errors}=await fresh(width);
       eq(await page.locator('.goals-panel').count(),1,'Athlete Profile has one Goals section');
-      eq(await page.locator('.goals-panel').evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('.profile-grid')) & Node.DOCUMENT_POSITION_FOLLOWING)),true,'Goals precede account settings');
+      eq(await page.locator('.goals-panel').evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('.settings-columns')) & Node.DOCUMENT_POSITION_FOLLOWING)),true,'Goals precede account settings');
       await page.locator('.goals-panel summary').click();
       await page.locator('#profile-name').fill('Unsaved profile name');await page.locator('#profile-phone').fill('0412345678');
       await page.locator('#goal-form input').fill('Land a tailwhip');await page.locator('#goal-form button').click();await waitSaved(page,'Goal added.');

@@ -69,7 +69,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.258";
+const RELEASE_VERSION = "2.14.259";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -3315,6 +3315,7 @@ async function mountPushSetupPrompt() {
       else {
         closePrompt();
         await navigate("profile");
+        document.querySelector('[data-settings-row="notifications"]')?.setAttribute("open", "");
         document.querySelector(".push-settings-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
       }
       return;
@@ -3416,6 +3417,7 @@ async function navigate(view, options = {}) {
   if (state.user?.id !== viewerId || state.sessionSetupVersion !== setupVersion) return;
   if (view !== previousView) dismissDailyFinishForNavigation();
   if (view === "board" && previousView !== "board") state.pointControlOpen = false;
+  if (view === "profile" && previousView !== "profile") state.openSettingsRows = null;
   if (view === "crew" && !["crew", "student", "recovery"].includes(previousView)) { state.openCoachGroups = null; state.openRiderDrawer = null; }
   if (view === previousView && view === "videoReviews" && (state.videoReviewRecording || state.videoReviewRecordingStarting)) return;
   if (previousView === "videoReviews" && view !== "videoReviews") {
@@ -22761,6 +22763,43 @@ async function togglePushNotifications(event) {
   }
 }
 
+// Profile rows start closed on every visit and survive a redraw (saving, turning notifications on).
+function openSettingsRows() {
+  if (!(state.openSettingsRows instanceof Set)) state.openSettingsRows = new Set();
+  return state.openSettingsRows;
+}
+
+function settingsRow(id, title, meta, body) {
+  return `<details class="settings-row" data-settings-row="${id}" ${openSettingsRows().has(id) ? "open" : ""}><summary><span><strong>${title}</strong><small data-settings-meta>${escapeHtml(meta)}</small></span><i class="settings-chevron" aria-hidden="true">⌄</i></summary><div class="settings-row-body">${body}</div></details>`;
+}
+
+function settingsLink(attribute, title, meta) {
+  return `<button class="settings-row settings-plain" type="button" ${attribute}><span><strong>${title}</strong><small>${meta}</small></span><i class="settings-chevron is-link" aria-hidden="true">⌄</i></button>`;
+}
+
+// "Face ID login on" on the closed row, without opening it.
+function showLoginStatusOnRow() {
+  const card = document.querySelector("[data-two-step-settings]");
+  const meta = document.querySelector('[data-settings-row="password"] [data-settings-meta]');
+  if (!card || !meta || typeof MutationObserver !== "function") return;
+  new MutationObserver(() => {
+    const status = card.querySelector(".two-step-state")?.textContent?.trim();
+    const name = card.querySelector("h3")?.firstChild?.textContent?.trim();
+    if (status && name) meta.textContent = `${name} is ${status.toLowerCase()}`;
+  }).observe(card, { childList: true, subtree: true });
+}
+
+async function saveOwnTheme(event) {
+  const input = event.currentTarget, userId = state.user.id, theme = input.checked ? "light" : "dark";
+  applyTheme(theme);
+  input.disabled = true;
+  const { error } = await client.from("profiles").update({ app_theme: theme, updated_at: new Date().toISOString() }).eq("id", userId);
+  input.disabled = false;
+  if (state.user?.id !== userId) return;
+  if (error) { applyTheme(state.profile.app_theme); input.checked = normalizedTheme(state.profile.app_theme) === "light"; return notify(messageFrom(error), "error"); }
+  state.profile = { ...state.profile, app_theme: theme };
+}
+
 async function renderProfile() {
   const profileViewerId = state.user?.id, profileSetupVersion = state.sessionSetupVersion;
   let trainingHistorySection = "";
@@ -22799,20 +22838,18 @@ async function renderProfile() {
     }
   }
   if (state.user?.id !== profileViewerId || state.sessionSetupVersion !== profileSetupVersion) return;
+  const coach = isCoachRole(state.profile?.role), athlete = state.profile.role === "athlete", light = normalizedTheme(state.profile.app_theme) === "light";
+  const pushMeta = !pushState.supported ? "Not available in this browser" : pushState.enabled ? "On for this device" : pushState.permission === "denied" ? "Blocked in your browser settings" : "Off on this device";
   document.querySelector("#view").innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Your account</div><h1>Profile & <span>settings</span></h1><p>Update the name shown across JKCREW or sign out.</p></div></div>
-    ${state.profile.role === "athlete" ? goalsSection(state.profile) : ""}
-    ${state.profile?.role !== "athlete" ? bikeGarageTeaserHtml() : ""}
-    <div class="profile-grid">
-      <section class="panel profile-card">${avatarHtml(state.profile, "profile-avatar")}<h2>${escapeHtml(state.profile.display_name)}</h2><div class="status-chip">${escapeHtml(state.profile.role)}</div><p class="subcopy" style="margin-top:16px">${escapeHtml(state.user.email)}</p></section>
-      <section class="panel">
-        <div class="panel-head"><div class="panel-title">Account settings</div></div>
-        <form id="own-avatar-form" class="avatar-settings"><input id="own-avatar-file" name="avatar" type="file" accept="image/*" hidden><button class="secondary-btn" type="button" id="choose-own-avatar">Upload / change my picture</button><button class="danger-btn" type="button" id="remove-own-avatar">Remove picture</button></form>
-        <div class="settings-divider"></div>
-        ${pushNotificationSettingsHtml(pushState)}
-        <div class="settings-divider"></div>
+    <div class="page-head"><div><div class="eyebrow">Your account</div><h1>Profile & <span>settings</span></h1></div></div>
+    <section class="panel profile-card">${avatarHtml(state.profile, "profile-avatar")}<h2>${escapeHtml(state.profile.display_name)}</h2><div class="status-chip">${escapeHtml(athlete ? "rider" : state.profile.role)}</div><p class="subcopy">${escapeHtml(state.user.email)}</p>
+      <form id="own-avatar-form" class="avatar-settings"><input id="own-avatar-file" name="avatar" type="file" accept="image/*" hidden><button class="secondary-btn" type="button" id="choose-own-avatar">Change photo</button>${state.profile.avatar?.dataUrl ? '<button class="auth-text-btn" type="button" id="remove-own-avatar">Remove</button>' : ""}</form>
+    </section>
+    ${athlete ? goalsSection(state.profile) : ""}
+    <div class="settings-columns">
+      <section class="panel settings-group" aria-labelledby="settings-account"><h2 id="settings-account">Account</h2>
+        ${settingsRow("details", "Your details", athlete ? "Name, riding and social links" : "Name and phone number", `
         <form id="profile-form">
-          <div class="field"><label for="profile-theme">Display mode</label><select id="profile-theme" name="appTheme"><option value="dark" ${normalizedTheme(state.profile.app_theme) === "dark" ? "selected" : ""}>Dark mode</option><option value="light" ${normalizedTheme(state.profile.app_theme) === "light" ? "selected" : ""}>Light mode</option></select></div>
           <div class="field"><label for="profile-name">Display name</label><input id="profile-name" name="displayName" required value="${escapeHtml(state.profile.display_name)}"></div>
           <div class="field"><label for="profile-phone">Phone number</label><input id="profile-phone" name="phone" type="tel" value="${escapeHtml(state.profile.phone || "")}" placeholder="Optional"></div>
           ${state.profile.role === "athlete" ? `
@@ -22848,32 +22885,37 @@ async function renderProfile() {
             </div>
           ` : ""}
           <button class="primary-btn wide" type="submit">Save profile</button>
-        </form>
-        <div class="settings-divider"></div>
-        <form id="password-form">
+        </form>`)}
+        ${settingsRow("notifications", "Notifications", pushMeta, pushNotificationSettingsHtml(pushState))}
+        ${settingsRow("password", coach ? "Password and login" : "Password", "Change your password", `<form id="password-form">
           <div class="field"><label for="new-password">New password</label><input id="new-password" name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></div>
           <div class="field"><label for="confirm-password">Confirm password</label><input id="confirm-password" name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required placeholder="Type it again"></div>
           <button class="secondary-btn wide" type="submit">Change password</button>
-        </form>
-        ${isCoachRole(state.profile?.role) ? `<div class="settings-divider"></div><div class="two-step-settings" data-two-step-settings><h3>Two-step login</h3><p role="status">Checking…</p></div>` : ""}
-        <div class="settings-divider"></div>
-        <button class="danger-btn wide" type="button" id="sign-out">Sign out</button>
+        </form>${coach ? `<div class="settings-divider"></div><div class="two-step-settings" data-two-step-settings><h3>Two-step login</h3><p role="status">Checking…</p></div>` : ""}`)}
+        <label class="settings-row settings-plain" for="profile-theme"><span><strong>Light mode</strong><small>Easier to read in the sun</small></span><span class="toggle-switch"><input id="profile-theme" type="checkbox" role="switch" ${light ? "checked" : ""}><b></b></span></label>
+      </section>
+      <section class="panel settings-group" aria-labelledby="settings-more"><h2 id="settings-more">${coach ? "Team" : "More"}</h2>
+        ${settingsRow("team", coach ? "Team access" : "Join a team", coach ? "Invite coaches, riders and parents" : "Use an invite code from your coach", `<section class="coach-team-access" data-coach-team-access><p role="status">Loading your team…</p></section>`)}
+        ${athlete ? settingsRow("uci", "UCI world ranking", state.profile.uci_id ? "Linked" : "Link your UCI profile", uciProfileLinkHtml(state.profile)) : ""}
+        ${coachPbSection ? settingsRow("pb", "Fix a Daily PB", "Correct a time logged by accident", coachPbSection) : ""}
+        ${trainingHistorySection ? settingsRow("history", "Training history", "Your rider’s previous sheets", trainingHistorySection) : ""}
+        ${athlete ? settingsLink('id="open-tricktionary-from-profile"', "My Tricktionary", "Every trick you’ve landed") + settingsLink('id="open-contests-from-profile"', "Contest runs", "Plan your runs in Contests") : settingsLink("data-open-bike-garage", "Bike garage", "Build your dream bike")}
       </section>
     </div>
-    ${state.profile.role === "athlete" ? uciProfileLinkHtml(state.profile) : ""}
-    ${isCoachRole(state.profile?.role) || ['athlete', 'parent'].includes(state.profile?.role) ? `<section class="panel coach-team-access" data-coach-team-access><div class="panel-head"><div class="panel-title">Team access</div></div><p role="status">Loading your team…</p></section>` : ""}
-    ${coachPbSection}
-    ${trainingHistorySection}
-    ${state.profile.role === "athlete" ? `<section class="panel profile-library-card"><div class="panel-head"><div><div class="panel-title">My Tricktionary</div><div class="panel-meta">Your landed trick library and weekly attempt history now live under Profile & Settings.</div></div></div><button class="secondary-btn" type="button" id="open-tricktionary-from-profile">Open My Tricktionary</button></section><section class="panel"><div class="panel-head"><div><div class="panel-title">Competition run planner</div><div class="panel-meta">Run planning now lives in Contests.</div></div></div><button class="primary-btn" type="button" id="open-contests-from-profile">Open Contests</button></section>` : ""}`;
+    <button class="danger-btn settings-sign-out" type="button" id="sign-out">Sign out</button>`;
+  document.querySelectorAll("details[data-settings-row]").forEach((row) => row.addEventListener("toggle", () => {
+    if (row.open) openSettingsRows().add(row.dataset.settingsRow); else openSettingsRows().delete(row.dataset.settingsRow);
+  }));
+  if (coach) showLoginStatusOnRow();
   document.querySelector("#choose-own-avatar").addEventListener("click", () => document.querySelector("#own-avatar-file").click());
   if (typeof JKCTeamAccess !== "undefined") void JKCTeamAccess.mount({ element: document.querySelector("[data-coach-team-access]"), client, userId: profileViewerId, profileRole: state.profile?.role, currentUser: () => state.user?.id, withTimeout, onChanged: () => handleSession(state.session) });
   if (state.profile.role === "athlete") bindGoalActions();
   document.querySelector("[data-open-bike-garage]")?.addEventListener("click", () => navigate("bikeGarage"));
   document.querySelector("#own-avatar-file").addEventListener("change", updateOwnAvatar);
-  document.querySelector("#remove-own-avatar").addEventListener("click", () => saveOwnAvatar(null));
+  document.querySelector("#remove-own-avatar")?.addEventListener("click", () => saveOwnAvatar(null));
   document.querySelector("#open-tricktionary-from-profile")?.addEventListener("click", () => navigate("tricktionary"));
   document.querySelector("#open-contests-from-profile")?.addEventListener("click", () => navigate("contests"));
-  document.querySelector("#profile-theme")?.addEventListener("change", (event) => applyTheme(event.target.value));
+  document.querySelector("#profile-theme").addEventListener("change", saveOwnTheme);
   document.querySelector("#toggle-push-notifications")?.addEventListener("click", togglePushNotifications);
   document.querySelector("#notification-sound-toggle")?.addEventListener("change", updateNotificationSoundPreference);
   document.querySelector("#send-test-notification")?.addEventListener("click", sendTestNotification);
@@ -22930,7 +22972,6 @@ async function updateProfile(event) {
   const updates = {
     display_name: displayName,
     phone: String(form.get("phone") || "").trim().slice(0, 40),
-    app_theme: normalizedTheme(form.get("appTheme")),
     updated_at: new Date().toISOString(),
   };
   if (state.profile.role === "athlete") {
