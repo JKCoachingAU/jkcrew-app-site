@@ -207,3 +207,11 @@ html[data-theme="light"] .coach-shell .main-wrap { background: none; }
 html[data-theme="light"] #app #view .push-settings-card { background: #fff; }
 html[data-theme="light"] #app .coach-shell #view :is(.command-accordion, .command-metric-card) { background: #fffdf8; }
 html[data-theme="light"] #app .coach-shell #view .command-metric-card :is(strong, b) { color: #101619; }
+
+/* Installed on an iPhone, the page runs under the clock and battery: the top bar always starts below them. */
+#app .topbar { --bar: 74px; box-sizing: border-box; height: calc(var(--bar) + env(safe-area-inset-top)); min-height: 0; padding-top: env(safe-area-inset-top); padding-bottom: 0; }
+@media (max-width: 780px) {
+  #app .topbar { --bar: 62px; }
+  /* The date gives its room to the leader's name. */
+  #app .topbar .topbar-meta { display: none; }
+}
