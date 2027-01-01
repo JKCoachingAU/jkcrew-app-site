@@ -69,7 +69,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.255";
+const RELEASE_VERSION = "2.14.262";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -260,7 +260,7 @@ async function refreshRiderFeatureAccess({ force = false, enforce = true } = {})
     if (!riderFeaturesDisabled()) void setupRealtimeSync().catch(error => console.warn("Realtime reconnect unavailable", error));
     return !riderFeaturesDisabled();
   }
-  if (enforce && riderFeaturesDisabled() && document.querySelector("#view") && !document.querySelector("#rider-access-dashboard")) {
+  if (enforce && riderFeaturesDisabled() && document.querySelector("#view") && (!document.querySelector("#rider-access-dashboard") || document.querySelector("#view .offline-sheet"))) {
     closeRestrictedRiderFeatures();
     await navigate("home", { accessChecked: true });
   } else if (enforce && !riderFeaturesDisabled() && document.querySelector("#rider-access-dashboard")) {
@@ -306,6 +306,7 @@ function guardRiderFeatureInteraction(event) {
   if (!target || !document.querySelector("#view")) return;
   if (target.matches('[data-view="home"], #sign-out, [data-rider-access-logout], [data-rider-access-retry]')) return;
   if (target.closest('[data-account-scope]')) return;
+  if (!riderRecoveryActive() && !riderFeaturesDisabled() && target.closest('.offline-sheet')) return;
   if (riderRecoveryActive() && (target.closest('[data-recovery-scope], #app-update-notice') || target.matches('#retry-current-view, #install-app'))) return;
   if (event.type === "keydown" && !["Enter", " "].includes(event.key)) return;
   event.preventDefault();
@@ -325,6 +326,7 @@ document.addEventListener("visibilitychange", () => {
 
 async function renderRiderRecoveryHome() {
   if (!riderRecoveryActive()) return renderAthleteHome();
+  window.JKCOffline?.clearSheet(state.user?.id);
   const userId = state.user.id, setupVersion = state.sessionSetupVersion;
   window.JKCRiderHealth?.cleanup();
   state.recoveryMount?.destroy();
@@ -373,6 +375,17 @@ async function renderRecoveryCoach() {
 }
 
 async function renderRestrictedRiderHome() {
+  if (riderFeaturesDisabled()) window.JKCOffline?.clearSheet(state.user?.id);
+  // Weak signal: access can't be checked, so show the list saved on this device.
+  // It keeps the access panel's id, so the app swaps back by itself once the check works.
+  else if (riderFeatureAccessUnknown() && window.JKCOffline?.savedFor()) {
+    document.querySelector("#view").innerHTML = '<div id="rider-access-dashboard"></div>';
+    window.JKCOffline.mount(document.querySelector("#rider-access-dashboard"), { retry: async () => {
+      await refreshRiderFeatureAccess({ force: true, enforce: false });
+      await navigate("home", { accessChecked: true });
+    } });
+    return;
+  }
   window.JKCRiderHealth?.cleanup();
   const renderVersion = ++state.athleteHomeRenderVersion;
   const message = riderFeaturesDisabled() ? RIDER_ACCESS_MESSAGE : "Unable to check feature access. Reconnect and try again.";
@@ -1736,6 +1749,20 @@ function recordMyAppOpen() {
 }
 
 async function init() {
+  window.JKCOffline?.setup({
+    client, user: () => ({ id: state.sessionReadyUserId && state.sessionReadyUserId === state.user?.id ? state.user.id : "", role: state.profile?.role }),
+    tokenKey: `sb-${new URL(SUPABASE_URL).hostname.split(".")[0]}-auth-token`,
+    changed: () => setSyncStatus(),
+    sent: (sent, failed) => {
+      cacheClear("schedule:"); cacheClear("leaderboard"); cacheClear("park-king:");
+      if (sent) notify(`You’re back online. ${sent} saved change${sent === 1 ? "" : "s"} sent.`);
+      if (failed.length) notify(`Couldn’t save ${failed.slice(0, 3).join(", ")}${failed.length > 3 ? ` and ${failed.length - 3} more` : ""}. Your coach may have changed your list, so check it.`, "error");
+      if (document.querySelector("#view .offline-sheet")) void navigate(state.view);
+      else if (state.view === "session") void requestRiderSessionRefresh({ force: true });
+    },
+  });
+  // No signal at all: don't make the rider wait for a sign-in that can't happen.
+  if (navigator.onLine === false && !isPasswordRecoveryUrl() && showSavedSheetPage()) return;
   renderAuth("login", "Checking JKCREW connection...");
   const initialAuthVersion = state.authEventVersion || 0;
   client.auth.onAuthStateChange((event, nextSession) => {
@@ -1829,8 +1856,20 @@ function handleSessionOnce(session) {
   return sessionPromise;
 }
 
+// The saved trick list as a whole page, for when the app can't even sign in.
+function showSavedSheetPage() {
+  if (!window.JKCOffline?.savedFor()) return false;
+  cancelScreenLoading();
+  app.innerHTML = '<main class="offline-page"></main>';
+  window.JKCOffline.mount(app.querySelector(".offline-page"), { retry: () => window.location.reload() });
+  state.savedSheetPage = true;
+  return true;
+}
+window.addEventListener("online", () => { if (state.savedSheetPage) window.location.reload(); });
+
 function renderBootRecovery(message = "The app could not finish loading.") {
   cancelScreenLoading();
+  if ((navigator.onLine === false || isTransientRequestError(message)) && showSavedSheetPage()) return;
   app.innerHTML = `
     <div class="boot-screen boot-recovery">
       <div class="brand-mark boot-logo-mark"><img src="icons/jkc-logo.png?v=2.11.77" alt="JK Coaching logo"></div>
@@ -2062,6 +2101,7 @@ async function handleSession(session) {
   state.startupPromptsPending = true;
   renderShell();
   state.sessionReadyUserId = state.user.id;
+  void window.JKCOffline?.send();
   startRiderFeatureAccessWatch();
   startCoachApprovalWatch();
   void navigate(state.view, { accessChecked: true });
@@ -2883,14 +2923,15 @@ function setSyncStatus(status = state.lastSyncStatus || "saved") {
   const ownSaves = [...progressSaveStates.entries()].filter(([key]) => key.startsWith(`${state.user?.id}:`)).map(([,value]) => value);
   const pending = ownSaves.includes("syncing");
   const failed = ownSaves.includes("error");
-  const effective = !navigator.onLine ? "offline" : pending ? "syncing" : failed ? "error" : status;
+  const waiting = window.JKCOffline?.count() || 0;
+  const effective = !navigator.onLine ? "offline" : waiting ? "waiting" : pending ? "syncing" : failed ? "error" : status;
   if (!element) return;
   clearTimeout(state.syncStatusTimer);
   element.className = `sync-status ${effective}`;
-  const labels = { syncing: "Saving…", saved: "Saved", offline: "Waiting for connection", error: "Save unconfirmed" };
+  const labels = { syncing: "Saving…", saved: "Saved", offline: waiting ? `${waiting} to send` : "No signal", waiting: `Sending ${waiting}…`, error: "Save unconfirmed" };
   element.querySelector("b").textContent = labels[effective] || "Saved";
   element.setAttribute("role", "status");
-  element.title = effective === "offline" ? "Changes cannot be saved offline. Reconnect before recording attempts." : effective === "error" ? "Check the latest session before trying again. Your last save was not confirmed." : labels[effective];
+  element.title = effective === "offline" ? (waiting ? "Your ticks are saved on this phone and will send when you’re back online." : "You’re offline.") : effective === "error" ? "Check the latest session before trying again. Your last save was not confirmed." : labels[effective];
 }
 
 function progressSaveKey(userId, name, args) {
@@ -2899,7 +2940,15 @@ function progressSaveKey(userId, name, args) {
 
 async function saveProgressRpc(name, args) {
   const key = progressSaveKey(state.user?.id, name, args);
+  const keepForLater = () => {
+    if (state.profile?.role !== "athlete" || !window.JKCOffline?.queue(name, args)) return null;
+    progressSaveStates.delete(key);
+    setSyncStatus();
+    return { data: null, error: null, queued: true };
+  };
   if (!navigator.onLine) {
+    const kept = keepForLater();
+    if (kept) return kept;
     progressSaveStates.set(key, "error");
     setSyncStatus("offline");
     return { data: null, error: new Error("Waiting for connection. This attempt was not saved; reconnect and try again.") };
@@ -2910,6 +2959,9 @@ async function saveProgressRpc(name, args) {
   try {
     const result = await client.rpc(name, args);
     if (result.error) {
+      // Bad signal: the reply may be lost, so keep it and let the outbox settle it.
+      const kept = isTransientRequestError(result.error) ? keepForLater() : null;
+      if (kept) return kept;
       progressSaveStates.set(key, "error");
       setSyncStatus("error");
     } else {
@@ -2918,6 +2970,8 @@ async function saveProgressRpc(name, args) {
     }
     return result;
   } catch (error) {
+    const kept = isTransientRequestError(error) ? keepForLater() : null;
+    if (kept) return kept;
     progressSaveStates.set(key, "error");
     setSyncStatus("error");
     return { data: null, error };
@@ -3559,6 +3613,9 @@ async function navigate(view, options = {}) {
     if (loadingToken !== state.loadingOverlayToken || state.view !== view) return;
     const fallbackView = isCoachRole(state.profile?.role) ? "command" : "home";
     const viewElement = document.querySelector("#view");
+    const canUseSaved = ["home", "session"].includes(view) && state.profile?.role === "athlete" && !riderRecoveryActive() && !riderFeaturesDisabled()
+      && (navigator.onLine === false || isTransientRequestError(error));
+    if (viewElement && canUseSaved && window.JKCOffline?.mount(viewElement, { retry: () => navigate(view) })) return;
     if (viewElement) {
       viewElement.innerHTML = `<section class="panel view-error" role="alert">
         <div class="eyebrow">Connection interrupted</div>
@@ -4259,6 +4316,7 @@ async function getWeeklyAssignments(athleteId, { includeAssignmentAttempts = tru
       };
       // An older request must not overwrite a newer, explicitly refreshed sheet.
       requireCurrentSheet();
+      keepSheetForOffline(athleteId, weekStart, athleteCountryCode, result.assignments);
       remaining();
       if (state.inFlight.get(cacheKey) === request && !readScope.invalidated
         && readScope.dataVersion === (state.sessionViewerDataVersion || 0)) cacheSet(cacheKey, result, cacheScope);
@@ -4268,6 +4326,22 @@ async function getWeeklyAssignments(athleteId, { includeAssignmentAttempts = tru
     state.inFlight.set(cacheKey, request);
     return await request;
   } finally { controller?.abort(); }
+}
+
+// A small copy of the rider's own list, so it opens with no signal.
+function keepSheetForOffline(athleteId, weekStart, countryCode, assignments) {
+  if (athleteId !== state.user?.id || state.profile?.role !== "athlete" || !window.JKCOffline) return;
+  try {
+    window.JKCOffline.saveSheet(athleteId, {
+      weekStart, zone: countryTimezones[countryCode || "AU"] || "Australia/Brisbane", venue: state.selectedVenue || "",
+      labels: Object.fromEntries(Object.entries(categoryInfo).map(([id, info]) => [id, info.label])),
+      tricks: assignments.map((item) => ({
+        id: item.id, name: item.trick_name, category: item.category, venue: item.venue || "", notes: String(item.notes || "").slice(0, 200),
+        done: Boolean(item.progress?.completed_at),
+        ...(item.category === "percentage" ? { attempts: Object.fromEntries((item.percentageAttempts || []).map((attempt) => [attempt.attempt_number, attempt.landed])) } : {}),
+      })),
+    });
+  } catch (error) { console.warn("This week's list could not be kept for offline use", error); }
 }
 
 function invalidateHelpRequestData() {
@@ -5756,6 +5830,8 @@ function percentageSummary(assignment) {
 const PENDING_PROGRESS_TTL_MS = 2 * 60 * 1000;
 
 function pendingAssignmentState(assignment) {
+  const waiting = assignment.athlete_id === state.user?.id ? window.JKCOffline?.waitingFor(assignment.id) : null;
+  if (waiting) return { complete: waiting.args.p_action === "landed" };
   const entry = state.pendingAssignmentProgress?.get(assignment.id);
   if (!entry) return null;
   if (Date.now() - entry.time > PENDING_PROGRESS_TTL_MS) {
@@ -5801,6 +5877,10 @@ function percentageAttemptsByNumber(assignment) {
     }
     if (entry.landed === null) byNumber.delete(entry.attemptNumber);
     else byNumber.set(entry.attemptNumber, { assignment_id: assignment.id, attempt_number: entry.attemptNumber, landed: entry.landed });
+  });
+  if (assignment.athlete_id === state.user?.id) window.JKCOffline?.attemptsFor(assignment.id).forEach(({ args }) => {
+    if (args.p_landed === null) byNumber.delete(Number(args.p_attempt_number));
+    else byNumber.set(Number(args.p_attempt_number), { assignment_id: assignment.id, attempt_number: Number(args.p_attempt_number), landed: args.p_landed });
   });
   return byNumber;
 }
@@ -10151,8 +10231,14 @@ async function recordAssignmentAction(event) {
   button.disabled = true;
   paintCompletion(tickingComplete);
   setPendingAssignmentProgress(assignmentId, tickingComplete);
-  const { data, error } = await saveProgressRpc(rpcName, rpcArgs);
+  const { data, error, queued } = await saveProgressRpc(rpcName, rpcArgs);
   if (!isSameAccount()) return;
+  if (queued) {
+    clearPendingAssignmentProgress(assignmentId);
+    if (!canPaint()) return;
+    enableForCompletion(tickingComplete);
+    return notify("Saved on this phone. It’ll send when you’re back online.");
+  }
   if (error) {
     clearPendingAssignmentProgress(assignmentId);
     if (!canPaint()) return;
@@ -10233,12 +10319,19 @@ async function recordPercentageAttempt(event) {
     : button.dataset.percentageAction === "true";
   const attemptNumber = Number(button.dataset.percentageAttemptNumber || 1);
   setPendingPercentageAttempt(button.dataset.assignmentId, attemptNumber, clearAttempt ? null : landed);
-  const { data, error } = await saveProgressRpc("set_percentage_attempt_at_venue", {
+  const { data, error, queued } = await saveProgressRpc("set_percentage_attempt_at_venue", {
     p_assignment_id: button.dataset.assignmentId,
     p_attempt_number: attemptNumber,
     p_landed: clearAttempt ? null : landed,
     p_venue: state.selectedVenue || "",
   });
+  if (queued) {
+    clearPendingPercentageAttempt(button.dataset.assignmentId, attemptNumber);
+    // Attempts depend on each other, so show the saved list, which always has the right count.
+    const view = document.querySelector("#view");
+    if (!["home", "session"].includes(state.view) || !view || !window.JKCOffline.mount(view, { retry: () => navigate(state.view) })) { if (button.isConnected) button.disabled = false; }
+    return notify("Saved on this phone. It’ll send when you’re back online.");
+  }
   if (error) {
     clearPendingPercentageAttempt(button.dataset.assignmentId, attemptNumber);
     button.disabled = false;
@@ -22700,6 +22793,8 @@ async function signOutCurrentDevice(event) {
   state.signingOut = true;
   const restore = setButtonBusy(event?.currentTarget, "Signing out…");
   const userId = state.user?.id;
+  // The list goes; ticks still waiting stay and send the next time this rider signs in.
+  window.JKCOffline?.clearSheet(userId);
   try {
     if (liveRun && !await leaveLiveRun()) return;
     // Notification cleanup must not trap an offline rider in their account.
