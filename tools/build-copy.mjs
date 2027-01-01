@@ -33,7 +33,7 @@ export function buildCopy({ folder, url, key, name, shortName, description, cach
   for (const name of readdirSync(ROOT)) {
     const path = join(ROOT, name);
     if (!statSync(path).isFile()) continue;
-    if (/\.(js|css)$/.test(name) || ["index.html", "manifest.webmanifest"].includes(name)) cpSync(path, join(OUT, name));
+    if (/\.(js|css)$/.test(name) || ["index.html", "privacy.html", "manifest.webmanifest"].includes(name)) cpSync(path, join(OUT, name));
   }
 
   // Public folders the app loads at runtime.

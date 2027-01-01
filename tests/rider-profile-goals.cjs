@@ -13,7 +13,7 @@ function extract(name) {
 }
 const escapeCode = source.match(/^const escapeHtml = [\s\S]*?;$/m)?.[0];
 assert(escapeCode, 'Actual HTML escaping exists');
-const actualCode = escapeCode + '\n' + ['riderAccordionSection', 'goalsSection', 'normalizedGoals', 'setButtonBusy', 'saveGoals', 'bindGoalActions', 'openSettingsRows', 'settingsRow', 'settingsLink', 'showLoginStatusOnRow', 'saveOwnTheme', 'renderProfile'].map(extract).join('\n');
+const actualCode = escapeCode + '\nconst RIDER_USAGE_READY=false;const loadSettingsExtra=()=>{};\n' + ['riderAccordionSection', 'goalsSection', 'normalizedGoals', 'setButtonBusy', 'saveGoals', 'bindGoalActions', 'openSettingsRows', 'settingsRow', 'settingsLink', 'showLoginStatusOnRow', 'saveOwnTheme', 'renderProfile'].map(extract).join('\n');
 const profileSelect = source.match(/^const PROFILE_SELECT = .*;$/m)?.[0];
 assert(profileSelect, 'Actual profile projection exists');
 const fixture = `

@@ -69,7 +69,9 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.260";
+const RELEASE_VERSION = "2.14.261";
+// Turned on once the database part (rider_usage_and_devices) is live.
+const RIDER_USAGE_READY = false;
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -579,7 +581,7 @@ const coachNav = [
 const coachNavGroups = [
   { id: "command", label: "Command", icon: "◇", links: [["command", "Dashboard"]] },
   { id: "sessionViewer", label: "Session", icon: "●", links: [["sessionViewer", "Session Viewer"]] },
-  { id: "crew", label: "Riders", icon: "✦", links: [["crew", "Students"], ["student", "Rider Profiles"], ["teams", "Teams"]] },
+  { id: "crew", label: "Riders", icon: "✦", links: [["crew", "Students"], ["student", "Rider Profiles"], ...(RIDER_USAGE_READY ? [["riderUsage", "Rider Usage"]] : []), ["teams", "Teams"]] },
   { id: "videoReviews", label: "Reviews", icon: "▣", links: [["videoReviews", "Video Reviews"]] },
   { id: "battleViewer", label: "Challenges", icon: "⚡", links: [["battleViewer", "Battles & Challenges"]] },
   { id: "coachTools", label: "Coach Tools", icon: "▤", links: [["coachTools", "Tools Hub"], ["sessionTracker", "Session Tracker"], ["planner", "Sheet Scheduler"], ["tricktionary", "Tricktionary"], ["contests", "Events & Runs"], ["uciTracker", "Road to LA28"], ["uciSchedule", "UCI 2027 Schedule"], ["pastEvents", "Past Events"]] },
@@ -599,7 +601,7 @@ function coachPrimaryView(view = "") {
   if (view === "sessionViewer") return "sessionViewer";
   if (view === "battleViewer") return "battleViewer";
   if (view === "videoReviews") return "videoReviews";
-  if (["crew", "student", "studentPreview", "parentPreview", "recovery", "teams"].includes(view)) return "crew";
+  if (["crew", "student", "studentPreview", "parentPreview", "recovery", "teams", "riderUsage"].includes(view)) return "crew";
   if (["coachTools", "sessionTracker", "planner", "tricktionary", "contests", "uciSchedule", "uciTracker", "pastEvents"].includes(view)) return "coachTools";
   if (["more", "bikeGarage", "shredZone", "jkcYard", "trickTracker", "parkFinder", "adminRecords", "parents", "board", "profile", "publicProfile"].includes(view)) return "more";
   return "command";
@@ -1736,6 +1738,10 @@ function recordMyAppOpen() {
     }).catch((error) => console.warn("App activity check-in unavailable", error));
   }, 1800 + Math.floor(Math.random() * 1200));
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && state.sessionReadyUserId && state.sessionReadyUserId === state.user?.id) recordMyAppOpen();
+});
 
 async function init() {
   renderAuth("login", "Checking JKCREW connection...");
@@ -3517,6 +3523,7 @@ async function navigate(view, options = {}) {
     sessionViewer: renderSessionViewer,
     battleViewer: renderCoachBattleViewer,
     teams: renderTeams,
+    riderUsage: renderRiderUsage,
     coachTools: renderCoachTools,
     sessionTracker: renderSessionTracker,
     uciSchedule: renderUciSchedule,
@@ -13962,6 +13969,7 @@ async function renderCoachMore() {
       ${coachHubCard("shredZone", "Shred Zone", "Garage, Yard, tricks and Park Finder", "↯")}
       ${coachHubCard("adminRecords", "Admin & Records", "Attendance, payments, injuries and rider records", "▦")}
       ${state.profile?.is_platform_owner ? coachHubCard("teams", "Teams", "Coach teams and approvals", "♢") : ""}
+      ${RIDER_USAGE_READY ? coachHubCard("riderUsage", "Rider usage", "Who used the app each week", "◔") : ""}
       ${coachHubCard("parents", "Parents", "Linked parent viewer accounts", "P")}
       ${coachHubCard("board", "Board", "Full weekly and all-time leaderboard", "#")}
       ${coachHubCard("profile", "Profile", "Account settings, theme and password", "●")}
@@ -21736,6 +21744,11 @@ function bindCoachVideoReviewEditor() {
     const label = document.querySelector("#coach-review-speed-label");
     if (label) label.textContent = video.playbackRate === requestedSpeed ? button.textContent : `${video.playbackRate}×`;
   }));
+  const usualSpeed = window.JKCSettingsExtras?.reviewDefaults(state.user?.id).speed || 1;
+  if (usualSpeed !== 1) {
+    video.defaultPlaybackRate = usualSpeed;
+    document.querySelector(`[data-review-speed="${usualSpeed}"]`)?.click();
+  }
   expand?.addEventListener("click", async () => {
     if (!player || state.videoReviewRecording || state.videoReviewRecordingStarting) return;
     if (player.dataset.studio === "1") return closeCoachReviewStudio();
@@ -22057,9 +22070,9 @@ function videoReviewCardHtml(request) {
 }
 
 // Clips are browsed by the month they were uploaded, newest first. "Needs reply" starts with the longest wait.
-function clipsByMonthHtml(requests = [], oldestFirst = false) {
+function clipsByMonthHtml(requests = [], oldestFirst = false, newestFirst = !oldestFirst) {
   const months = new Map();
-  [...requests].sort((a, b) => (new Date(b.created_at) - new Date(a.created_at)) * (oldestFirst ? -1 : 1)).forEach((request) => {
+  [...requests].sort((a, b) => (new Date(b.created_at) - new Date(a.created_at)) * (newestFirst ? 1 : -1)).forEach((request) => {
     const uploaded = new Date(request.created_at);
     const label = Number.isNaN(uploaded.getTime()) ? "Date unknown" : new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric", timeZone: teamTimeZone() }).format(uploaded);
     months.set(label, [...(months.get(label) || []), request]);
@@ -22108,7 +22121,7 @@ async function renderVideoReviews() {
       </div>
     </header>
     <section class="coach-review-console ${activeRequest ? "has-active" : "list-only"}">
-      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>${state.videoReviewStatus === "new" ? "Waiting on you" : "Clips"}</span><strong>Tap a clip to review</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}${filtered.length ? clipsByMonthHtml(filtered, state.videoReviewStatus === "new") : `<div class="coach-review-queue-list"><div class="empty compact-empty">${state.videoReviewStatus === "new" ? "All caught up. Nothing is waiting on a reply." : "No videos match those filters."}</div></div>`}</aside>
+      <aside class="coach-review-queue panel" id="video-review-queue"><div class="coach-review-queue-head"><div><span>${state.videoReviewStatus === "new" ? "Waiting on you" : "Clips"}</span><strong>Tap a clip to review</strong></div><b>${filtered.length}</b></div>${videoReviewFilterHtml(roster)}${filtered.length ? clipsByMonthHtml(filtered, state.videoReviewStatus === "new", state.videoReviewStatus !== "new" || window.JKCSettingsExtras?.reviewDefaults(state.user.id).order === "new") : `<div class="coach-review-queue-list"><div class="empty compact-empty">${state.videoReviewStatus === "new" ? "All caught up. Nothing is waiting on a reply." : "No videos match those filters."}</div></div>`}</aside>
       <div class="coach-review-active">${activeReviewHtml}</div>
     </section>`;
   // Thumbnails only while browsing the list: once a clip is open, the connection is for that clip.
@@ -22777,6 +22790,71 @@ function settingsLink(attribute, title, meta) {
   return `<button class="settings-row settings-plain" type="button" ${attribute}><span><strong>${title}</strong><small>${meta}</small></span><i class="settings-chevron is-link" aria-hidden="true"></i></button>`;
 }
 
+function loadSettingsExtra(row) {
+  const section = { devices: "devices", teamSettings: "team", review: "review", backup: "backup", help: "help" }[row.dataset.settingsRow];
+  if (!section) return;
+  const userId = state.user.id;
+  void window.JKCSettingsExtras?.open(section, row.querySelector(".settings-row-body"), {
+    client, userId, notify, confirm: jkcConfirm, role: state.profile?.role, version: RELEASE_VERSION,
+    defaultLevels: DEFAULT_RIDER_LEVELS, zones: teamTimeZoneChoices(), today: () => dateForTimeZone(teamTimeZone()),
+    groups: () => coachGroups.map(([id, label]) => ({ id, label, custom: isCustomCoachGroup(id), original: DEFAULT_COACH_GROUP_LABELS.get(id) || "" })),
+    saveGroup: async (id, name, custom) => {
+      const { data, error } = await client.rpc(custom ? "rename_my_team_group" : "set_my_team_group_label", custom ? { p_group: id, p_name: name } : { p_group: id, p_label: name });
+      if (error) throw error;
+      storeTeamGroups(custom ? { custom_groups: Array.isArray(data) ? data : [] } : { group_labels: data && typeof data === "object" ? data : {} });
+    },
+    reloadTeam: async () => { cacheClear("roster"); await loadTeamSettings(userId); },
+    backupRows: coachBackupRows,
+  });
+}
+
+function teamTimeZoneChoices() {
+  const seen = new Set();
+  return Object.entries(TEAM_TIME_ZONE_CITIES).map(([code, city]) => [countryTimezones[code], `${city}, ${countryOptions.find(([option]) => option === code)?.[1] || code}`])
+    .filter(([zone]) => zone && !seen.has(zone) && seen.add(zone)).sort((a, b) => a[1].localeCompare(b[1]));
+}
+
+function dateForTimeZone(timeZone, value = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
+}
+
+// Spreadsheet rows for the coach's own riders. Medical, injury and emergency details are never included.
+async function coachBackupRows(kind) {
+  const roster = await getCoachRoster();
+  const names = new Map(roster.map((rider) => [rider.id, rider.display_name]));
+  const day = (value) => value ? dateForTimeZone(teamTimeZone(), value) : "";
+  if (kind === "riders") {
+    return [["Rider", "Level", "Groups", "Age", "Country", "Phone", "Joined", "Last opened app"], ...roster.map((rider) => [
+      rider.display_name, rider.riderLevel || "", (rider.groupNames || []).map((group) => coachGroupLabel(group)).join("; "),
+      rider.age || "", rider.country_code || "", rider.phone || "", day(rider.created_at), day(rider.last_app_opened_at)])];
+  }
+  if (kind === "points") {
+    const rows = await getLeaderboard();
+    return [["Rider", "Points this week", "All-time points"], ...rows.filter((row) => !row.isBenchmarkBot && names.has(row.athlete_id)).map((row) => [row.display_name, Number(row.weekly_points || 0), Number(row.all_time_points || 0)])];
+  }
+  const coachIds = await getCoachTeamScopeIds(), records = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await client.from("attendance_records").select("id,athlete_id,status,attendance_sessions(session_date,venue,group_name)").in("coach_id", coachIds).order("id").range(from, from + 999);
+    if (error) throw error;
+    records.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
+  records.sort((a, b) => String(b.attendance_sessions?.session_date || "").localeCompare(String(a.attendance_sessions?.session_date || "")));
+  return [["Date", "Rider", "Attendance", "Venue", "Group"], ...records.map((row) => [row.attendance_sessions?.session_date || "", names.get(row.athlete_id) || "Past rider", row.status || "", row.attendance_sessions?.venue || "", row.attendance_sessions?.group_name ? coachGroupLabel(row.attendance_sessions.group_name) : ""])];
+}
+
+async function renderRiderUsage() {
+  if (!isCoachRole(state.profile?.role)) return navigate("home");
+  const userId = state.user.id;
+  document.querySelector("#view").innerHTML = `<div class="page-head"><div><div class="eyebrow">Your riders</div><h1>Rider <span>usage</span></h1><p>Who used the app, week by week. Tap a rider to open their profile.</p></div></div><div data-rider-usage></div>`;
+  if (!window.JKCRiderUsage) throw new Error("Rider usage could not load. Please retry.");
+  await window.JKCRiderUsage.mount({
+    element: document.querySelector("[data-rider-usage]"), client,
+    isCurrent: () => state.view === "riderUsage" && state.user?.id === userId,
+    openRider: (id) => { state.selectedAthleteId = id; void navigate("student"); },
+  });
+}
+
 // "Face ID login on" on the closed row, without opening it.
 function showLoginStatusOnRow() {
   const card = document.querySelector("[data-two-step-settings]");
@@ -22892,20 +22970,28 @@ async function renderProfile() {
           <div class="field"><label for="confirm-password">Confirm password</label><input id="confirm-password" name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required placeholder="Type it again"></div>
           <button class="secondary-btn wide" type="submit">Change password</button>
         </form>${coach ? `<div class="settings-divider"></div><div class="two-step-settings" data-two-step-settings><h3>Two-step login</h3><p role="status">Checking…</p></div>` : ""}`)}
+        ${RIDER_USAGE_READY ? settingsRow("devices", "Your devices", "Where you’re signed in", "") : ""}
         <label class="settings-row settings-plain" for="profile-theme"><span><strong>Light mode</strong><small>Easier to read in the sun</small></span><span class="toggle-switch"><input id="profile-theme" type="checkbox" role="switch" ${light ? "checked" : ""}><b></b></span></label>
+        ${settingsRow("help", "Help and privacy", "Contact us, privacy policy and app version", "")}
       </section>
       <section class="panel settings-group" aria-labelledby="settings-more"><h2 id="settings-more">${coach ? "Team" : "More"}</h2>
+        ${coach && RIDER_USAGE_READY ? settingsLink("data-open-rider-usage", "Rider usage", "Who used the app each week") : ""}
+        ${coach ? settingsRow("teamSettings", "Team settings", "Name, time zone, levels and groups", "") : ""}
         ${settingsRow("team", coach ? "Team access" : "Join a team", coach ? "Invite coaches, riders and parents" : "Use an invite code from your coach", `<section class="coach-team-access" data-coach-team-access><p role="status">Loading your team…</p></section>`)}
         ${athlete ? settingsRow("uci", "UCI world ranking", state.profile.uci_id ? "Linked" : "Link your UCI profile", uciProfileLinkHtml(state.profile)) : ""}
         ${coachPbSection ? settingsRow("pb", "Fix a Daily PB", "Correct a time logged by accident", coachPbSection) : ""}
+        ${coach ? settingsRow("review", "Video reviews", "Clip order and playback speed", "") + settingsRow("backup", "Download a backup", "Riders, attendance and points", "") : ""}
         ${trainingHistorySection ? settingsRow("history", "Training history", "Your rider’s previous sheets", trainingHistorySection) : ""}
         ${athlete ? settingsLink('id="open-tricktionary-from-profile"', "My Tricktionary", "Every trick you’ve landed") + settingsLink('id="open-contests-from-profile"', "Contest runs", "Plan your runs in Contests") : coach ? "" : settingsLink("data-open-bike-garage", "Bike garage", "Build your dream bike")}
       </section>
     </div>
     <button class="danger-btn settings-sign-out" type="button" id="sign-out">Sign out</button>`;
   document.querySelectorAll("details[data-settings-row]").forEach((row) => row.addEventListener("toggle", () => {
-    if (row.open) openSettingsRows().add(row.dataset.settingsRow); else openSettingsRows().delete(row.dataset.settingsRow);
+    if (row.open) { openSettingsRows().add(row.dataset.settingsRow); loadSettingsExtra(row); }
+    else openSettingsRows().delete(row.dataset.settingsRow);
   }));
+  document.querySelectorAll("details[data-settings-row][open]").forEach(loadSettingsExtra);
+  document.querySelector("[data-open-rider-usage]")?.addEventListener("click", () => navigate("riderUsage"));
   if (coach) showLoginStatusOnRow();
   document.querySelector("#choose-own-avatar").addEventListener("click", () => document.querySelector("#own-avatar-file").click());
   if (typeof JKCTeamAccess !== "undefined") void JKCTeamAccess.mount({ element: document.querySelector("[data-coach-team-access]"), client, userId: profileViewerId, profileRole: state.profile?.role, currentUser: () => state.user?.id, withTimeout, onChanged: () => handleSession(state.session) });
