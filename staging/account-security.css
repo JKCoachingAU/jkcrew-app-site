@@ -21,3 +21,9 @@
 .two-step-state.is-on { border-color: #22a06b; color: #22a06b; }
 .privacy-link { display: block; min-height: 44px; padding: 12px 0; color: var(--muted); font: 500 14px/20px var(--body); text-align: center; text-decoration: underline; }
 .privacy-link:hover { color: var(--text); }
+
+.face-sign-in { margin: 0 0 18px; text-align: center; }
+.face-sign-in span { color: var(--muted); font: 500 14px/1.5 var(--body); }
+.face-sign-in .two-step-message { margin: 8px 0; min-height: 0; }
+.two-step-settings .auth-text-btn { display: block; min-height: 44px; margin: 4px auto 0; }
+.two-step-card > [data-face] { margin-top: 20px; }

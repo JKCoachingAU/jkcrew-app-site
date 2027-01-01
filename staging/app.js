@@ -10,6 +10,7 @@ const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: true,
+    experimental: { passkey: true },
   },
 });
 
@@ -68,7 +69,7 @@ const TUS_CLIENT_URL = "https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tu
 const TUS_CLIENT_INTEGRITY = "sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1";
 const PUSH_VAPID_PUBLIC_KEY = "BJ4cnRsbZ7s-UD1Rtt7FvefTTSj29BIgPIoL09V_YrDGCmL3WIxGC483NOUGNsICJaAGa_ocvz1SMUZs46HwwS8";
 const NOTIFICATION_SOUND_KEY = "jkcrew-notification-sound:v1";
-const RELEASE_VERSION = "2.14.246";
+const RELEASE_VERSION = "2.14.254";
 const WHATS_NEW_RELEASE_ID = "2026-08-notification-centre";
 const PROFILE_SELECT = "id,display_name,role,avatar,created_at,updated_at,last_app_opened_at,stance,age,sponsors,achievements,goals,social_links,spin_direction,favourite_trick,rider_extra_tricks,daily_trick_order,email,phone,country_code,country_name,is_platform_owner,manual_tricktionary,daily_pb_seconds,daily_pb_updated_at,app_theme,tricktionary_meta,ghost_mode,home_skatepark,onboarding_completed_at,uci_id";
 const state = {
@@ -2316,6 +2317,7 @@ function renderAuth(mode = "login", message = "") {
   document.querySelector(".auth-page")?.insertAdjacentHTML("beforeend", `<section class="auth-features-mobile" aria-label="What JKCoaching does">${authFeaturesMarkup()}</section>`);
   document.querySelectorAll("[data-auth-mode]").forEach((button) => button.addEventListener("click", () => renderAuth(button.dataset.authMode)));
   document.querySelector("#auth-form").addEventListener("submit", (event) => handleAuth(event, mode));
+  if (mode === "login") window.JKCAccountSecurity?.mountSignIn({ client, form: document.querySelector("#auth-form") });
   const updateCoachSignupFields = () => {
     const coach = mode === "signup" && document.querySelector("#role").value === "coach";
     const headCoach = coach && document.querySelector("#coach-team-role").value === "head_coach";
@@ -2566,7 +2568,7 @@ async function updateRecoveredPassword(event) {
   try {
     // An account with two-step login needs its code before the password can change.
     if (window.JKCAccountSecurity && (await window.JKCAccountSecurity.status(accountSecurityOptions())) === "needed") {
-      if (!(await window.JKCAccountSecurity.askCode(accountSecurityOptions()))) { showAuthFormMessage(authForm, "Enter your two-step code to change your password."); return; }
+      if (!(await window.JKCAccountSecurity.askCode(accountSecurityOptions()))) { showAuthFormMessage(authForm, "Finish the security check to change your password."); return; }
       if (!authForm.isConnected || state.user?.id !== userId) return;
     }
     const { data, error } = await withTimeout(client.auth.updateUser({ password }), "Password update", 15000);
